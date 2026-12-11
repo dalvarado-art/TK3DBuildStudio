@@ -1,4 +1,4 @@
-export function createKnexSnapSystem({ THREE, state, getFlexibleLocalFrame, dragState, getActiveSelectionMembers, snapIndicatorRing, snapConnectorLine, getPendingFlexConnection, getPendingHingeConnection, getActiveCamera, setStatus, updateSceneNotesPositions, transformControls, updateFlexibleHandles }) {
+export function createKnexSnapSystem({ THREE, state, dragState, getActiveSelectionMembers, snapIndicatorRing, snapConnectorLine, getPendingFlexConnection, getPendingHingeConnection, getActiveCamera, setStatus, updateSceneNotesPositions, transformControls, updateFlexibleHandles }) {
     function createFlexibleRodBaseGeometry(sourceGeometry) {
       sourceGeometry.computeBoundingBox();
       const box = sourceGeometry.boundingBox;
