@@ -1641,8 +1641,7 @@ import { closeARViewer, initARViewerControls, openARViewer } from './ar-viewer.j
         const axisPart = state.partsCatalog.find(part => part.id === rod.inst?.partId);
         const connectorPart = state.partsCatalog.find(part => part.id === connectorSlot.inst?.partId);
         if (axisPart?.category !== 'Ejes' || connectorPart?.category !== 'Conectores') return false;
-        // A presión: la ranura lateral abraza el cuerpo del eje; sus ejes son perpendiculares.
-        if (Math.abs(axisDirection.dot(connectorSlot.worldDir)) > 0.4) return false;
+        // A presión: se fija el puerto elegido sobre el eje y se permite deslizarlo longitudinalmente.
         const betweenPorts = connectorSlot.worldPos.clone().sub(rod.worldPos);
         const axialDistance = Math.abs(betweenPorts.dot(axisDirection));
         const radialDistance = Math.sqrt(Math.max(0, betweenPorts.lengthSq() - axialDistance * axialDistance));
@@ -2063,8 +2062,8 @@ import { closeARViewer, initARViewerControls, openARViewer } from './ar-viewer.j
       selectInstance(null);
       renderer.domElement.style.cursor = 'crosshair';
       updateJoinModeUI();
-      document.getElementById('joinModeStatus').textContent = 'Selecciona un eje y un conector para unirlos.';
-      setStatus('Modo unión: selecciona un eje y un conector.');
+      document.getElementById('joinModeStatus').textContent = 'Selecciona dos piezas con agujeros o boquillas compatibles.';
+      setStatus('Modo unión: selecciona dos piezas con puertos compatibles.');
     }
 
     function isJoinPortOccupied(port, ignoredInstances = new Set()) {
@@ -2135,7 +2134,6 @@ import { closeARViewer, initARViewerControls, openARViewer } from './ar-viewer.j
       const movingMembers = getConnectedAssemblyMembers(joinMode.moving, []);
       const ignoredInstances = new Set(movingMembers);
       const movingPorts = getAvailableMovingJoinPorts(movingMembers);
-      const movingIsConnector = state.partsCatalog.find(item => item.id === joinMode.moving.partId)?.category === 'Conectores';
       joinMode.awaitingMovingPort = joinMode.selectedMovingPortIndex == null;
       joinMode.ports = joinMode.awaitingMovingPort ? movingPorts.filter(movingPort =>
         getInstanceWorldPorts(joinMode.receiver).some(targetPort => arePortTypesCompatible(movingPort, targetPort))
@@ -2164,17 +2162,14 @@ import { closeARViewer, initARViewerControls, openARViewer } from './ar-viewer.j
       });
       joinMode.awaitingPort = true;
       document.getElementById('joinModeStatus').textContent = joinMode.awaitingMovingPort
-        ? `Elige el puerto del conector ${state.partsCatalog.find(item => item.id === joinMode.moving.partId)?.name || ''} que quieres unir.`
-        : `Elige un puerto de ${part?.name || 'la pieza receptora'} para completar la unión.`;
-      document.getElementById('joinModeStatus').textContent = joinMode.awaitingMovingPort
         ? `Elige un puerto de la primera pieza (${state.partsCatalog.find(item => item.id === joinMode.moving.partId)?.name || 'pieza'}); esta se moverá.`
         : `Elige un puerto de la segunda pieza (${part?.name || 'pieza'}); esta se quedará en su posición.`;
       if (joinMode.ports.length === 0) {
         hint.classList.add('hidden');
-        document.getElementById('joinModeStatus').textContent = 'No hay puertos compatibles entre este conector y este eje.';
+        document.getElementById('joinModeStatus').textContent = 'No hay agujeros o boquillas compatibles entre estas dos piezas.';
       } else if (!joinMode.ports.some(port => !isJoinPortOccupied(port, ignoredInstances))) {
         hint.classList.add('hidden');
-        document.getElementById('joinModeStatus').textContent = 'Todos los puertos compatibles están ocupados. Selecciona otro conector o eje.';
+        document.getElementById('joinModeStatus').textContent = 'Todos los puertos compatibles están ocupados. Selecciona otra pieza o puerto.';
       } else {
         hint.classList.remove('hidden');
       }
@@ -2202,12 +2197,12 @@ import { closeARViewer, initARViewerControls, openARViewer } from './ar-viewer.j
       }
       const inst = pickInstanceAt(clientX, clientY);
       if (!inst) {
-        document.getElementById('joinModeStatus').textContent = 'Haz clic sobre un eje o un conector.';
+        document.getElementById('joinModeStatus').textContent = 'Haz clic sobre una pieza con agujeros o boquillas.';
         return;
       }
       const part = state.partsCatalog.find(item => item.id === inst.partId);
-      if (!part || !['Ejes', 'Conectores'].includes(part.category)) {
-        showToast('El modo unión acepta ejes y conectores.', 'warning');
+      if (!part || getInstanceWorldPorts(inst).length === 0) {
+        showToast('Esta pieza no tiene agujeros o boquillas configurados para unir.', 'warning');
         return;
       }
       if (isInstanceLocked(inst)) {
@@ -2219,25 +2214,19 @@ import { closeARViewer, initARViewerControls, openARViewer } from './ar-viewer.j
       if (joinMode.pieces.length === 0) {
         joinMode.pieces.push(inst);
         selectInstance(inst, false);
-        document.getElementById('joinModeStatus').textContent = `Selecciona la pieza del otro tipo. La primera (${part.name}) se moverá.`;
+        document.getElementById('joinModeStatus').textContent = `Selecciona la segunda pieza. La primera (${part.name}) se moverá.`;
         return;
       }
 
       const firstPart = state.partsCatalog.find(item => item.id === joinMode.pieces[0].partId);
-      if (!firstPart || firstPart.category === part.category) {
-        joinMode.pieces = [inst];
-        selectInstance(inst, false);
-        document.getElementById('joinModeStatus').textContent = `Selecciona una pieza del otro tipo. La primera (${part.name}) se moverá.`;
-        return;
-      }
-
       joinMode.pieces.push(inst);
       joinMode.moving = joinMode.pieces[0];
       joinMode.receiver = joinMode.pieces[1];
-      joinMode.axis = firstPart.category === 'Ejes' ? joinMode.pieces[0] : inst;
-      joinMode.connector = firstPart.category === 'Conectores' ? joinMode.pieces[0] : inst;
+      joinMode.axis = firstPart?.category === 'Ejes' ? joinMode.pieces[0]
+        : part.category === 'Ejes' ? inst : null;
+      joinMode.connector = firstPart?.category === 'Conectores' ? joinMode.pieces[0]
+        : part.category === 'Conectores' ? inst : null;
       joinMode.selectedMovingPortIndex = null;
-      if (joinMode.axis === joinMode.connector) return;
       state.inspectorOpen = false;
       selectInstance(joinMode.moving, false);
       selectInstance(joinMode.receiver, true);
@@ -2300,14 +2289,10 @@ import { closeARViewer, initARViewerControls, openARViewer } from './ar-viewer.j
       const movingAxisPart = state.partsCatalog.find(part => part.id === moving.partId);
       const receiverAxisPart = state.partsCatalog.find(part => part.id === receiver.partId);
       const isMovingAxisPort = movingPort.type === 'clip';
-      const axisPortForForceFit = isMovingAxisPort ? movingPort : targetPort;
-      const slotPortForForceFit = isMovingAxisPort ? targetPort : movingPort;
       const axisPartForForceFit = isMovingAxisPort ? movingAxisPart : receiverAxisPart;
       const connectorPartForForceFit = isMovingAxisPort ? receiverAxisPart : movingAxisPart;
-      const forceFitAxisDirection = (axisPortForForceFit.worldAxisDir || axisPortForForceFit.worldDir).clone().normalize();
-      if (isForceFitPair && (axisPartForForceFit?.category !== 'Ejes' || connectorPartForForceFit?.category !== 'Conectores' ||
-          Math.abs(forceFitAxisDirection.dot(slotPortForForceFit.worldDir)) > 0.4)) {
-        showToast('Orienta la ranura del conector de lado al eje para encajarla a presión.', 'warning');
+      if (isForceFitPair && (axisPartForForceFit?.category !== 'Ejes' || connectorPartForForceFit?.category !== 'Conectores')) {
+        showToast('La conexión a presión requiere un eje y un conector.', 'warning');
         renderJoinPortChoices();
         return;
       }

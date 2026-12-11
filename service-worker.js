@@ -1,4 +1,4 @@
-const CACHE_NAME = 'knex-studio-shell-v32';
+const CACHE_NAME = 'knex-studio-shell-v34';
 const APP_SHELL = [
   './',
   './index.html',
