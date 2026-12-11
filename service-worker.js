@@ -1,4 +1,4 @@
-const CACHE_NAME = 'knex-studio-shell-v45';
+const CACHE_NAME = 'knex-studio-shell-v7';
 const APP_SHELL = [
   './',
   './index.html',
@@ -91,7 +91,8 @@ self.addEventListener('fetch', event => {
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
 
-  if (request.mode === 'navigate') {
+  const isManifestRequest = url.pathname.endsWith('/manifest.webmanifest');
+  if (request.mode === 'navigate' || isManifestRequest) {
     event.respondWith((async () => {
       try {
         const response = await fetch(request);
@@ -101,9 +102,10 @@ self.addEventListener('fetch', event => {
         }
         return response;
       } catch {
-        const cachedPage = await caches.match(request) ||
-          await caches.match(new URL('./index.html', self.registration.scope).href);
-        if (cachedPage) return cachedPage;
+        const cachedResponse = await caches.match(request) || (isManifestRequest
+          ? await caches.match(new URL('./manifest.webmanifest', self.registration.scope).href)
+          : await caches.match(new URL('./index.html', self.registration.scope).href));
+        if (cachedResponse) return cachedResponse;
         return Response.error();
       }
     })());

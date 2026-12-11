@@ -5,6 +5,25 @@ import { shareOrDownloadFile } from './mobile-pwa.js';
 
 let currentGlbUrl = null;
 let currentFileName = 'armado-knex.glb';
+let modelViewerLoadPromise = null;
+
+async function ensureModelViewerLoaded() {
+  if (customElements.get('model-viewer')) return;
+  if (!modelViewerLoadPromise) {
+    modelViewerLoadPromise = new Promise((resolve, reject) => {
+      const script = document.createElement('script');
+      script.type = 'module';
+      script.src = 'https://ajax.googleapis.com/ajax/libs/model-viewer/3.5.0/model-viewer.min.js';
+      script.onload = () => customElements.whenDefined('model-viewer').then(resolve, reject);
+      script.onerror = () => {
+        modelViewerLoadPromise = null;
+        reject(new Error('No se pudo cargar model-viewer.'));
+      };
+      document.head.appendChild(script);
+    });
+  }
+  await modelViewerLoadPromise;
+}
 let universalARArgs = null;
 let fallbackRequested = false;
 let cameraOverlay = null;
@@ -272,6 +291,7 @@ export async function openARViewer({ state, THREE, showToast }) {
   const button = document.getElementById('btnViewAR');
   if (button) button.disabled = true;
   try {
+    await ensureModelViewerLoaded();
     const exportScene = makeExportScene(THREE, visibleInstances);
     const arrayBuffer = await new GLTFExporter().parseAsync(exportScene, { binary: true, onlyVisible: true });
     const glbBlob = new Blob([arrayBuffer], { type: 'model/gltf-binary' });
