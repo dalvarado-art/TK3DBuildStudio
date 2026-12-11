@@ -2,7 +2,7 @@
       --cad-bg: #f8fafc;
       --cad-panel: #ffffff;
       --cad-surface: #f1f5f9;
-      --cad-border: #e2e8f0;
+      --cad-border: #cbd5e1;
       --cad-text: #2F3644;
       --cad-muted: #64748b;
       --glass-bg: rgba(255, 255, 255, 0.94);
@@ -113,6 +113,31 @@
       background-color: #567DF6;
       color: #ffffff !important;
       border-color: #6d90ff;
+    }
+
+    html:not(.dark) #btnViewAR {
+      background-color: #047857;
+      border: 1px solid #065f46;
+      color: #ffffff;
+    }
+
+    html:not(.dark) #btnViewAR:hover:not(:disabled) {
+      background-color: #065f46;
+    }
+
+    html:not(.dark) #btnViewAR:disabled {
+      background-color: #d1fae5;
+      border-color: #6ee7b7;
+      box-shadow: none;
+      color: #065f46;
+      opacity: 1;
+    }
+
+    html:not(.dark) #btnUndo:disabled,
+    html:not(.dark) #btnRedo:disabled,
+    html:not(.dark) #btnUngroupSelected:disabled {
+      color: #64748b !important;
+      opacity: 1;
     }
 
     @keyframes pulseRing {

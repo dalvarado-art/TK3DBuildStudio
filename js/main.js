@@ -100,8 +100,8 @@ import { closeARViewer, initARViewerControls, openARViewer } from './ar-viewer.j
         else helper.material.dispose();
       });
       const isDark = state.theme === 'dark';
-      const mainColor = isDark ? 0x454f63 : 0xcbd5e1;
-      const subColor = isDark ? 0x313846 : 0xe2e8f0;
+      const mainColor = isDark ? 0x454f63 : 0x94a3b8;
+      const subColor = isDark ? 0x313846 : 0xcbd5e1;
       gridHelper = new THREE.GridHelper(600, 30, mainColor, mainColor);
       subGridHelper = new THREE.GridHelper(600, 120, subColor, subColor);
       subGridHelper.position.y = -0.01;
