@@ -1629,13 +1629,26 @@ import { closeARViewer, initARViewerControls, openARViewer } from './ar-viewer.j
     function arePortsConnected(pa, pb, maxDistance = 4) {
       const slotPair = pa.type === 'slot' && pb.type === 'slot';
       const clipHolePair = (pa.type === 'clip' && pb.type === 'hole') || (pa.type === 'hole' && pb.type === 'clip');
-      if (!slotPair && !clipHolePair) return false;
+      const clipSlotPair = (pa.type === 'clip' && pb.type === 'slot') || (pa.type === 'slot' && pb.type === 'clip');
+      if (!slotPair && !clipHolePair && !clipSlotPair) return false;
       if (slotPair) {
         return pa.worldPos.distanceTo(pb.worldPos) <= maxDistance && pa.worldDir.dot(pb.worldDir) <= -0.75;
       }
       const rod = pa.type === 'clip' ? pa : pb;
-      const hole = pa.type === 'hole' ? pa : pb;
       const axisDirection = (rod.worldAxisDir || rod.worldDir).clone().normalize();
+      if (clipSlotPair) {
+        const connectorSlot = pa.type === 'slot' ? pa : pb;
+        const axisPart = state.partsCatalog.find(part => part.id === rod.inst?.partId);
+        const connectorPart = state.partsCatalog.find(part => part.id === connectorSlot.inst?.partId);
+        if (axisPart?.category !== 'Ejes' || connectorPart?.category !== 'Conectores') return false;
+        // A presión: la ranura lateral abraza el cuerpo del eje; sus ejes son perpendiculares.
+        if (Math.abs(axisDirection.dot(connectorSlot.worldDir)) > 0.4) return false;
+        const betweenPorts = connectorSlot.worldPos.clone().sub(rod.worldPos);
+        const axialDistance = Math.abs(betweenPorts.dot(axisDirection));
+        const radialDistance = Math.sqrt(Math.max(0, betweenPorts.lengthSq() - axialDistance * axialDistance));
+        return radialDistance <= maxDistance && axialDistance <= (rod.halfLength || 18) + maxDistance;
+      }
+      const hole = pa.type === 'hole' ? pa : pb;
       if (Math.abs(axisDirection.dot(hole.worldDir)) < 0.85) return false;
       const betweenPorts = hole.worldPos.clone().sub(rod.worldPos);
       const axialDistance = Math.abs(betweenPorts.dot(axisDirection));
@@ -1859,6 +1872,37 @@ import { closeARViewer, initARViewerControls, openARViewer } from './ar-viewer.j
             }
           }
           // 2) Eje a través del Agujero Central
+          else if ((mp.type === 'clip' && tp.type === 'slot') || (mp.type === 'slot' && tp.type === 'clip')) {
+            const axisPort = mp.type === 'clip' ? mp : tp;
+            const connectorSlot = mp.type === 'slot' ? mp : tp;
+            const axisPart = state.partsCatalog.find(part => part.id === axisPort.inst?.partId);
+            const connectorPart = state.partsCatalog.find(part => part.id === connectorSlot.inst?.partId);
+            const axisDir = axisPort.worldAxisDir || axisPort.worldDir;
+            if (axisPart?.category === 'Ejes' && connectorPart?.category === 'Conectores' &&
+                Math.abs(axisDir.dot(connectorSlot.worldDir)) <= 0.4) {
+              const fromAxis = connectorSlot.worldPos.clone().sub(axisPort.worldPos);
+              const axialOffset = fromAxis.dot(axisDir);
+              const closestOnAxis = axisPort.worldPos.clone().addScaledVector(axisDir, axialOffset);
+              const radialDistance = connectorSlot.worldPos.distanceTo(closestOnAxis);
+              if (radialDistance < 11.5 && Math.abs(axialOffset) <= (axisPort.halfLength || 18) + 11.5) {
+                const translation = mp.type === 'slot'
+                  ? closestOnAxis.clone().sub(connectorSlot.worldPos)
+                  : connectorSlot.worldPos.clone().sub(closestOnAxis);
+                const snappedPos = rawTargetPos.clone().add(translation);
+                if (!bestOtherCandidate || radialDistance < bestOtherCandidate.score) {
+                  bestOtherCandidate = {
+                    score: radialDistance,
+                    snappedPos,
+                    rotQuat: new THREE.Quaternion(),
+                    anchorPos: axisPort.worldPos.clone().addScaledVector(axisDir, axialOffset),
+                    label: 'Conexión a fuerza (eje-conector)',
+                    movingPort: mp,
+                    targetPort: tp
+                  };
+                }
+              }
+            }
+          }
           else if ((mp.type === 'clip' && tp.type === 'hole') || (mp.type === 'hole' && tp.type === 'clip')) {
             const rodPort = mp.type === 'clip' ? mp : tp;
             const holePort = mp.type === 'hole' ? mp : tp;
@@ -2024,6 +2068,8 @@ import { closeARViewer, initARViewerControls, openARViewer } from './ar-viewer.j
     }
 
     function isJoinPortOccupied(port, ignoredInstances = new Set()) {
+      // El puerto longitudinal representa todo el eje y admite varios conectores a la vez.
+      if (port.type === 'clip') return false;
       return state.sceneInstances.some(other =>
         other !== joinMode.receiver && !ignoredInstances.has(other) && other.mesh?.visible &&
         getInstanceWorldPorts(other).some(otherPort => arePortsConnected(port, otherPort))
@@ -2041,7 +2087,9 @@ import { closeARViewer, initARViewerControls, openARViewer } from './ar-viewer.j
     function arePortTypesCompatible(portA, portB) {
       return (portA.type === 'slot' && portB.type === 'slot') ||
         (portA.type === 'clip' && portB.type === 'hole') ||
-        (portA.type === 'hole' && portB.type === 'clip');
+        (portA.type === 'hole' && portB.type === 'clip') ||
+        (portA.type === 'clip' && portB.type === 'slot') ||
+        (portA.type === 'slot' && portB.type === 'clip');
     }
 
     function getAvailableMovingJoinPorts(assemblyMembers) {
@@ -2247,13 +2295,33 @@ import { closeARViewer, initARViewerControls, openARViewer } from './ar-viewer.j
       const movingPort = movingPorts.find(port => port.index === joinMode.selectedMovingPortIndex) || movingPorts.reduce((nearest, port) =>
         port.worldPos.distanceToSquared(targetPort.worldPos) < nearest.worldPos.distanceToSquared(targetPort.worldPos) ? port : nearest
       );
+      const isForceFitPair = (movingPort.type === 'clip' && targetPort.type === 'slot') ||
+        (movingPort.type === 'slot' && targetPort.type === 'clip');
+      const movingAxisPart = state.partsCatalog.find(part => part.id === moving.partId);
+      const receiverAxisPart = state.partsCatalog.find(part => part.id === receiver.partId);
+      const isMovingAxisPort = movingPort.type === 'clip';
+      const axisPortForForceFit = isMovingAxisPort ? movingPort : targetPort;
+      const slotPortForForceFit = isMovingAxisPort ? targetPort : movingPort;
+      const axisPartForForceFit = isMovingAxisPort ? movingAxisPart : receiverAxisPart;
+      const connectorPartForForceFit = isMovingAxisPort ? receiverAxisPart : movingAxisPart;
+      const forceFitAxisDirection = (axisPortForForceFit.worldAxisDir || axisPortForForceFit.worldDir).clone().normalize();
+      if (isForceFitPair && (axisPartForForceFit?.category !== 'Ejes' || connectorPartForForceFit?.category !== 'Conectores' ||
+          Math.abs(forceFitAxisDirection.dot(slotPortForForceFit.worldDir)) > 0.4)) {
+        showToast('Orienta la ranura del conector de lado al eje para encajarla a presión.', 'warning');
+        renderJoinPortChoices();
+        return;
+      }
+
       const pivot = moving.mesh.position.clone();
       const movingDirection = movingPort.type === 'clip' ? (movingPort.worldAxisDir || movingPort.worldDir) : movingPort.worldDir;
       const targetDirection = targetPort.type === 'clip' ? (targetPort.worldAxisDir || targetPort.worldDir) : targetPort.worldDir;
-      const desiredDirection = movingPort.type === 'slot'
-        ? targetDirection.clone().negate()
-        : targetDirection.clone().multiplyScalar(movingDirection.dot(targetDirection) >= 0 ? 1 : -1);
-      const rotation = new THREE.Quaternion().setFromUnitVectors(movingDirection, desiredDirection);
+      const desiredDirection = isForceFitPair ? movingDirection.clone()
+        : movingPort.type === 'slot'
+          ? targetDirection.clone().negate()
+          : targetDirection.clone().multiplyScalar(movingDirection.dot(targetDirection) >= 0 ? 1 : -1);
+      const rotation = isForceFitPair
+        ? new THREE.Quaternion()
+        : new THREE.Quaternion().setFromUnitVectors(movingDirection, desiredDirection);
       const originalTransforms = movingMembers.map(member => ({
         member,
         position: member.mesh.position.clone(),
@@ -2268,7 +2336,19 @@ import { closeARViewer, initARViewerControls, openARViewer } from './ar-viewer.j
 
       const rotatedMovingPort = getInstanceWorldPorts(moving).find(port => port.index === movingPort.index);
       const currentTargetPort = getInstanceWorldPorts(receiver).find(port => port.index === portIndex);
-      const translation = currentTargetPort.worldPos.clone().sub(rotatedMovingPort.worldPos);
+      let translation;
+      if (isForceFitPair) {
+        const axisPort = isMovingAxisPort ? rotatedMovingPort : currentTargetPort;
+        const connectorSlot = isMovingAxisPort ? currentTargetPort : rotatedMovingPort;
+        const axisDirection = (axisPort.worldAxisDir || axisPort.worldDir).clone().normalize();
+        const offset = connectorSlot.worldPos.clone().sub(axisPort.worldPos);
+        const closestPoint = axisPort.worldPos.clone().addScaledVector(axisDirection, offset.dot(axisDirection));
+        translation = isMovingAxisPort
+          ? connectorSlot.worldPos.clone().sub(closestPoint)
+          : closestPoint.clone().sub(connectorSlot.worldPos);
+      } else {
+        translation = currentTargetPort.worldPos.clone().sub(rotatedMovingPort.worldPos);
+      }
       movingMembers.forEach(member => {
         member.mesh.position.add(translation);
         member.mesh.updateMatrixWorld(true);
@@ -2494,11 +2574,11 @@ import { closeARViewer, initARViewerControls, openARViewer } from './ar-viewer.j
       for (const axis of state.sceneInstances) {
         if (axis === connector || !axis.mesh?.visible || state.partsCatalog.find(item => item.id === axis.partId)?.category !== 'Ejes') continue;
         const axisPorts = getInstanceWorldPorts(axis);
-        const connectorPort = connectorPorts.find(port => port.type === 'hole');
-        if (!connectorPort) continue;
-        const axisPort = axisPorts.find(port => port.type === 'clip' && port.worldAxisDir &&
-          arePortsConnected(connectorPort, port));
-        if (axisPort) return { connectorPort, axisPort, axis };
+        for (const connectorPort of connectorPorts.filter(port => port.type === 'hole' || port.type === 'slot')) {
+          const axisPort = axisPorts.find(port => port.type === 'clip' && port.worldAxisDir &&
+            arePortsConnected(connectorPort, port));
+          if (axisPort) return { connectorPort, axisPort, axis };
+        }
       }
       return null;
     }
@@ -2795,8 +2875,17 @@ import { closeARViewer, initARViewerControls, openARViewer } from './ar-viewer.j
 
       const jointControlsLocked = Boolean(axisConnection &&
         (isInstanceLocked(inst) || isInstanceLocked(axisConnection.axis)));
+      const hasRotatableHoleConnection = axisConnection?.connectorPort.type === 'hole';
+      const offsetTitle = document.getElementById('qpAxisOffsetTitle');
+      if (offsetTitle) offsetTitle.textContent = axisConnection?.connectorPort.type === 'slot'
+        ? 'Deslizar conector a presión por el eje'
+        : 'Desplazar por el eje';
+      document.getElementById('qpAxisRotationControls')?.classList.toggle('hidden', !hasRotatableHoleConnection);
       const rotateButton = document.getElementById('btnRotateConnectedConnector');
-      if (rotateButton) rotateButton.disabled = jointControlsLocked;
+      if (rotateButton) {
+        rotateButton.disabled = jointControlsLocked;
+        rotateButton.classList.toggle('hidden', !hasRotatableHoleConnection);
+      }
 
       const varSection = document.getElementById('qpVariantSection');
       const varSelect = document.getElementById('qpVariantSelect');
@@ -2815,7 +2904,7 @@ import { closeARViewer, initARViewerControls, openARViewer } from './ar-viewer.j
       document.getElementById('qpStandardRotationSection')?.classList.toggle('hidden', hasConnectedAxis);
       document.getElementById('qpJointRotationSection')?.classList.toggle('hidden', !hasConnectedAxis);
       document.getElementById('qpColorSection')?.classList.toggle('hidden', hasConnectedAxis);
-      if (hasConnectedAxis && !jointControlsLocked) showQuickJointRotationGizmo(inst, axisConnection);
+      if (hasRotatableHoleConnection && !jointControlsLocked) showQuickJointRotationGizmo(inst, axisConnection);
       else disposeQuickJointRotationGizmo();
       pop.style.width = hasConnectedAxis ? 'min(18rem, calc(100vw - 1.5rem))' : '';
       pop.style.padding = hasConnectedAxis ? '0.65rem' : '';
