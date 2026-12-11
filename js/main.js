@@ -2481,11 +2481,11 @@ import { closeARViewer, initARViewerControls, openARViewer } from './ar-viewer.j
       for (const axis of state.sceneInstances) {
         if (axis === connector || !axis.mesh?.visible || state.partsCatalog.find(item => item.id === axis.partId)?.category !== 'Ejes') continue;
         const axisPorts = getInstanceWorldPorts(axis);
-        for (const connectorPort of connectorPorts) {
-          for (const axisPort of axisPorts) {
-            if (arePortsConnected(connectorPort, axisPort)) return { connectorPort, axisPort, axis };
-          }
-        }
+        const connectorPort = connectorPorts.find(port => port.type === 'hole');
+        if (!connectorPort) continue;
+        const axisPort = axisPorts.find(port => port.type === 'clip' && port.worldAxisDir &&
+          arePortsConnected(connectorPort, port));
+        if (axisPort) return { connectorPort, axisPort, axis };
       }
       return null;
     }
