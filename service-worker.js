@@ -1,4 +1,4 @@
-﻿const CACHE_NAME = 'knex-studio-shell-v8';
+﻿const CACHE_NAME = 'knex-studio-shell-v9';
 const APP_SHELL = [
   './',
   './index.html',
@@ -39,7 +39,7 @@ const APP_SHELL = [
   './modelos/bisagra-azul-negra.stl',
   './modelos/caucho-jumbo.stl',
   './modelos/caucho-mediano.stl',
-  './modelos/caucho-peque%C3%B1o.stl',
+  './modelos/caucho-pequeno.stl',
   './modelos/clip-beige-de-seguridad.stl',
   './modelos/conector-amarillo.stl',
   './modelos/conector-azul-con-acople.stl',
