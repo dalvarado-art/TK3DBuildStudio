@@ -1,35 +1,44 @@
 export function initMobileAndPwaSupport({ showToast } = {}) {
-  const installButton = document.getElementById('btnInstallApp');
-  let installPrompt = null;
+  const installBtn = document.getElementById('btnInstallApp');
+  let deferredPrompt = null;
   const userAgent = navigator.userAgent || '';
   const isIos = /iPad|iPhone|iPod/i.test(userAgent) ||
     (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const isAndroid = /Android/i.test(userAgent);
   const isStandalone = navigator.standalone === true ||
     window.matchMedia?.('(display-mode: standalone)').matches === true;
 
-  if (isIos && !isStandalone) {
-    installButton?.classList.remove('hidden');
-    installButton?.addEventListener('click', () => {
-      showToast?.('En Safari, toca Compartir y luego Agregar a pantalla de inicio.', 'info');
-    });
-  } else if (!isStandalone) {
-    window.addEventListener('beforeinstallprompt', event => {
-      event.preventDefault();
-      installPrompt = event;
-      installButton?.classList.remove('hidden');
-    });
+  if (!isStandalone && installBtn) {
+    installBtn.classList.remove('hidden');
+    installBtn.classList.add('flex');
 
-    installButton?.addEventListener('click', async () => {
-      if (!installPrompt) return;
-      installPrompt.prompt();
-      await installPrompt.userChoice;
-      installPrompt = null;
-      installButton?.classList.add('hidden');
+    if (!isIos) {
+      window.addEventListener('beforeinstallprompt', event => {
+        event.preventDefault();
+        deferredPrompt = event;
+      });
+    }
+
+    installBtn.addEventListener('click', async () => {
+      if (deferredPrompt) {
+        const promptEvent = deferredPrompt;
+        deferredPrompt = null;
+        await promptEvent.prompt();
+        await promptEvent.userChoice;
+        return;
+      }
+
+      const instructions = isIos
+        ? 'En Safari: toca Compartir (□↑) y luego "Agregar a pantalla de inicio".'
+        : isAndroid
+          ? 'En Chrome: toca el menú (⋮) arriba a la derecha y selecciona "Instalar aplicación" o "Agregar a pantalla principal".'
+          : 'Haz clic en el icono de instalar (⊕ / pantalla) en la barra de direcciones o en el menú (⋮) → "Instalar TK K\'nex 3D Studio".';
+      showToast?.(instructions, 'info');
     });
 
     window.addEventListener('appinstalled', () => {
-      installPrompt = null;
-      installButton?.classList.add('hidden');
+      deferredPrompt = null;
+      installBtn.classList.add('hidden');
       showToast?.('TK K\'nex Studio qued\u00f3 instalada.', 'success');
     });
   }
