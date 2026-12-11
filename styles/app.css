@@ -7,6 +7,7 @@
       --cad-muted: #64748b;
       --glass-bg: rgba(255, 255, 255, 0.94);
       --glass-border: rgba(47, 54, 68, 0.12);
+      --ar-viewer-bg: #929292;
     }
 
     html.dark {
@@ -173,7 +174,7 @@
     }
 
     body.ar-viewer-expanded {
-      background: #f2f4f7 !important;
+      background: var(--ar-viewer-bg) !important;
     }
 
     body.ar-viewer-expanded > :not(#arViewerModal) {
@@ -189,7 +190,7 @@
       height: 100vh;
       height: 100dvh;
       padding: 0 !important;
-      background: #f2f4f7 !important;
+      background: var(--ar-viewer-bg) !important;
     }
 
     #arViewerModal.ar-viewer-expanded > section {
@@ -199,7 +200,7 @@
       height: 100dvh;
       border: 0;
       border-radius: 0;
-      background: #f2f4f7;
+      background: var(--ar-viewer-bg);
       box-shadow: none;
     }
 

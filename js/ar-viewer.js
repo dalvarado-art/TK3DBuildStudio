@@ -169,9 +169,9 @@ function setARPreviewExpanded(expanded) {
       element.dataset.arPreviewOriginalStyle = element.getAttribute('style') || '';
       element.dataset.arPreviewStyleSaved = 'true';
     });
-    Object.entries({ position: 'fixed', inset: '0', width: '100vw', height: '100vh', 'z-index': '2147483647', padding: '0', background: '#f2f4f7', display: 'flex' })
+    Object.entries({ position: 'fixed', inset: '0', width: '100vw', height: '100vh', 'z-index': '2147483647', padding: '0', background: 'var(--ar-viewer-bg)', display: 'flex' })
       .forEach(([property, value]) => modal.style.setProperty(property, value, 'important'));
-    Object.entries({ width: '100vw', 'max-width': 'none', height: '100vh', border: '0', 'border-radius': '0', background: '#f2f4f7', 'box-shadow': 'none' })
+    Object.entries({ width: '100vw', 'max-width': 'none', height: '100vh', border: '0', 'border-radius': '0', background: 'var(--ar-viewer-bg)', 'box-shadow': 'none' })
       .forEach(([property, value]) => section?.style.setProperty(property, value, 'important'));
     viewer?.style.setProperty('height', '100vh', 'important');
     viewer?.style.setProperty('width', '100vw', 'important');
