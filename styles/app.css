@@ -207,6 +207,19 @@
       z-index: 1100;
     }
 
+    #arViewerModal > section {
+      max-height: 100%;
+      overflow-y: auto;
+    }
+
+    #arModelViewer {
+      display: block;
+      width: 100%;
+      height: clamp(220px, 65vh, 560px);
+      min-height: 220px;
+      background: var(--ar-viewer-bg);
+    }
+
     body.ar-viewer-expanded {
       background: var(--ar-viewer-bg) !important;
     }
