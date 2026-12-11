@@ -2469,11 +2469,16 @@ import { closeARViewer, initARViewerControls, openARViewer } from './ar-viewer.j
     function hideCanvasOverlays() {
       document.getElementById('canvasContextMenu')?.classList.add('hidden');
       document.getElementById('quickPiecePopover')?.classList.add('hidden');
+      quickJointRotationDragState = null;
+      disposeQuickJointRotationGizmo();
     }
 
     let quickJointAxisSliderState = null;
     let quickJointRotationDragState = null;
     let quickJointRotationDisplayAngle = 0;
+    let quickJointRotationGizmo = null;
+    const quickJointRotationRaycaster = new THREE.Raycaster();
+    const quickJointRotationNdc = new THREE.Vector2();
 
     function getConnectorAxisConnection(connector) {
       if (state.partsCatalog.find(item => item.id === connector?.partId)?.category !== 'Conectores') return null;
@@ -2488,6 +2493,154 @@ import { closeARViewer, initARViewerControls, openARViewer } from './ar-viewer.j
         if (axisPort) return { connectorPort, axisPort, axis };
       }
       return null;
+    }
+
+    function disposeQuickJointRotationGizmo() {
+      if (!quickJointRotationGizmo) return;
+      scene.remove(quickJointRotationGizmo.group);
+      quickJointRotationGizmo.group.traverse(object => {
+        object.geometry?.dispose();
+        if (Array.isArray(object.material)) object.material.forEach(material => {
+          material.map?.dispose();
+          material.dispose();
+        });
+        else if (object.material) {
+          object.material.map?.dispose();
+          object.material.dispose();
+        }
+      });
+      quickJointRotationGizmo = null;
+    }
+
+    function updateQuickJointRotationGizmoPose() {
+      const gizmo = quickJointRotationGizmo;
+      if (!gizmo) return false;
+      const connector = state.sceneInstances.find(instance => instance.uid === gizmo.connectorUid);
+      const connection = getConnectorAxisConnection(connector);
+      if (!connector?.mesh?.visible || !connection || connection.axis.uid !== gizmo.axisUid) {
+        disposeQuickJointRotationGizmo();
+        return false;
+      }
+      gizmo.pivot.copy(connection.connectorPort.worldPos);
+      gizmo.axisDirection.copy(connection.axisPort.worldAxisDir || connection.axisPort.worldDir).normalize();
+      gizmo.group.position.copy(gizmo.pivot);
+      gizmo.group.quaternion.setFromUnitVectors(gizmo.localNormal, gizmo.axisDirection);
+      gizmo.group.updateMatrixWorld(true);
+      gizmo.basisX.set(1, 0, 0).applyQuaternion(gizmo.group.quaternion).normalize();
+      gizmo.basisY.set(0, 1, 0).applyQuaternion(gizmo.group.quaternion).normalize();
+      return true;
+    }
+
+    function showQuickJointRotationGizmo(connector, connection) {
+      disposeQuickJointRotationGizmo();
+      if (!connector?.mesh || !connection || isInstanceLocked(connector) || isInstanceLocked(connection.axis)) return;
+      connector.mesh.updateMatrixWorld(true);
+      const bounds = new THREE.Box3().setFromObject(connector.mesh);
+      const size = new THREE.Vector3();
+      bounds.getSize(size);
+      const radius = Math.max(size.x, size.y, size.z) * 1.15 + 18;
+      const group = new THREE.Group();
+      group.name = 'quick-joint-rotation-gizmo';
+
+      const band = new THREE.Mesh(
+        new THREE.RingGeometry(radius * 0.70, radius, 96),
+        new THREE.MeshBasicMaterial({
+          color: 0x25b9eb,
+          side: THREE.DoubleSide,
+          transparent: true,
+          opacity: 0.26,
+          depthTest: false,
+          depthWrite: false
+        })
+      );
+      band.renderOrder = 1000;
+      band.userData.quickJointRotationHandle = true;
+      group.add(band);
+
+      const outline = new THREE.Mesh(
+        new THREE.TorusGeometry(radius, Math.max(0.35, radius * 0.006), 5, 128),
+        new THREE.MeshBasicMaterial({ color: 0x159dcc, transparent: true, opacity: 0.95, depthTest: false, depthWrite: false })
+      );
+      outline.renderOrder = 1001;
+      group.add(outline);
+
+      const tickPositions = [];
+      for (let index = 0; index < 16; index++) {
+        const angle = index * Math.PI / 8;
+        const innerRadius = radius * (index % 4 === 0 ? 0.87 : 0.92);
+        const outerRadius = radius * 1.025;
+        tickPositions.push(
+          Math.cos(angle) * innerRadius, Math.sin(angle) * innerRadius, 0.08,
+          Math.cos(angle) * outerRadius, Math.sin(angle) * outerRadius, 0.08
+        );
+      }
+      const tickGeometry = new THREE.BufferGeometry();
+      tickGeometry.setAttribute('position', new THREE.Float32BufferAttribute(tickPositions, 3));
+      const ticks = new THREE.LineSegments(tickGeometry, new THREE.LineBasicMaterial({
+        color: 0x087ca8,
+        transparent: true,
+        opacity: 0.9,
+        depthTest: false,
+        depthWrite: false
+      }));
+      ticks.renderOrder = 1002;
+      group.add(ticks);
+
+      const labelCanvas = document.createElement('canvas');
+      labelCanvas.width = 176;
+      labelCanvas.height = 64;
+      const labelTexture = new THREE.CanvasTexture(labelCanvas);
+      const label = new THREE.Sprite(new THREE.SpriteMaterial({
+        map: labelTexture,
+        transparent: true,
+        depthTest: false,
+        depthWrite: false,
+        sizeAttenuation: true
+      }));
+      label.position.set(radius * 0.78, -radius * 0.68, 0.1);
+      label.scale.set(radius * 0.70, radius * 0.25, 1);
+      label.renderOrder = 1003;
+      label.userData.labelCanvas = labelCanvas;
+      label.userData.labelTexture = labelTexture;
+      group.add(label);
+
+      scene.add(group);
+      quickJointRotationGizmo = {
+        group,
+        band,
+        radius,
+        connectorUid: connector.uid,
+        axisUid: connection.axis.uid,
+        localNormal: new THREE.Vector3(0, 0, 1),
+        pivot: new THREE.Vector3(),
+        axisDirection: new THREE.Vector3(),
+        basisX: new THREE.Vector3(),
+        basisY: new THREE.Vector3(),
+        label
+      };
+      updateQuickJointRotationGizmoPose();
+      updateQuickJointRotationDisplay(0);
+    }
+
+    function getQuickJointRotationPointerData(event, requireRingHit = false) {
+      if (!quickJointRotationGizmo || !updateQuickJointRotationGizmoPose()) return null;
+      const rect = renderer.domElement.getBoundingClientRect();
+      if (!rect.width || !rect.height) return null;
+      quickJointRotationNdc.set(
+        ((event.clientX - rect.left) / rect.width) * 2 - 1,
+        -((event.clientY - rect.top) / rect.height) * 2 + 1
+      );
+      quickJointRotationRaycaster.setFromCamera(quickJointRotationNdc, activeCamera);
+      const gizmo = quickJointRotationGizmo;
+      if (requireRingHit && !quickJointRotationRaycaster.intersectObject(gizmo.band, false).length) return null;
+      const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(gizmo.axisDirection, gizmo.pivot);
+      const point = quickJointRotationRaycaster.ray.intersectPlane(plane, new THREE.Vector3());
+      if (!point) return null;
+      const fromPivot = point.sub(gizmo.pivot);
+      return {
+        angle: Math.atan2(fromPivot.dot(gizmo.basisY), fromPivot.dot(gizmo.basisX)),
+        radius: fromPivot.length()
+      };
     }
 
     function rotateConnectorAroundConnectedAxis(connector, angleRad, recordHistory = true) {
@@ -2586,15 +2739,28 @@ import { closeARViewer, initARViewerControls, openARViewer } from './ar-viewer.j
       const degrees = Math.round(THREE.MathUtils.radToDeg(angleRad) * 10) / 10;
       const display = `${Number.isInteger(degrees) ? degrees.toFixed(0) : degrees.toFixed(1)}°`;
       const value = document.getElementById('qpJointRotationValue');
-      const dialText = document.getElementById('qpJointRotationDialText');
-      const pointer = document.getElementById('qpJointRotationPointer');
-      const dial = document.getElementById('qpJointRotationDial');
       const modeLabel = document.getElementById('qpJointRotationMode');
       if (value) value.textContent = display;
-      if (dialText) dialText.textContent = display;
-      if (pointer) pointer.setAttribute('transform', `rotate(${degrees} 36 36)`);
-      if (dial) dial.setAttribute('aria-valuenow', String(degrees));
       if (modeLabel) modeLabel.textContent = mode;
+      const label = quickJointRotationGizmo?.label;
+      const canvas = label?.userData.labelCanvas;
+      const texture = label?.userData.labelTexture;
+      if (!canvas || !texture) return;
+      const context = canvas.getContext('2d');
+      context.clearRect(0, 0, canvas.width, canvas.height);
+      context.fillStyle = 'rgba(255,255,255,0.94)';
+      context.strokeStyle = '#159dcc';
+      context.lineWidth = 3;
+      context.beginPath();
+      context.roundRect(3, 3, canvas.width - 6, canvas.height - 6, 14);
+      context.fill();
+      context.stroke();
+      context.fillStyle = '#17212b';
+      context.font = 'bold 30px sans-serif';
+      context.textAlign = 'center';
+      context.textBaseline = 'middle';
+      context.fillText(display, canvas.width / 2, canvas.height / 2);
+      texture.needsUpdate = true;
     }
 
     function openQuickPiecePopover(inst) {
@@ -2611,14 +2777,8 @@ import { closeARViewer, initARViewerControls, openARViewer } from './ar-viewer.j
       if (axisConnection) configureQuickJointAxisSlider(inst, axisConnection);
       updateQuickJointRotationDisplay(0);
 
-      const rotationDial = document.getElementById('qpJointRotationDial');
       const jointControlsLocked = Boolean(axisConnection &&
         (isInstanceLocked(inst) || isInstanceLocked(axisConnection.axis)));
-      if (rotationDial) {
-        rotationDial.setAttribute('aria-disabled', String(jointControlsLocked));
-        rotationDial.style.pointerEvents = jointControlsLocked ? 'none' : '';
-        rotationDial.style.opacity = jointControlsLocked ? '0.45' : '';
-      }
       const rotateButton = document.getElementById('btnRotateConnectedConnector');
       if (rotateButton) rotateButton.disabled = jointControlsLocked;
 
@@ -2639,6 +2799,8 @@ import { closeARViewer, initARViewerControls, openARViewer } from './ar-viewer.j
       document.getElementById('qpStandardRotationSection')?.classList.toggle('hidden', hasConnectedAxis);
       document.getElementById('qpJointRotationSection')?.classList.toggle('hidden', !hasConnectedAxis);
       document.getElementById('qpColorSection')?.classList.toggle('hidden', hasConnectedAxis);
+      if (hasConnectedAxis && !jointControlsLocked) showQuickJointRotationGizmo(inst, axisConnection);
+      else disposeQuickJointRotationGizmo();
       pop.style.width = hasConnectedAxis ? 'min(18rem, calc(100vw - 1.5rem))' : '';
       pop.style.padding = hasConnectedAxis ? '0.65rem' : '';
 
@@ -4423,7 +4585,11 @@ import { closeARViewer, initARViewerControls, openARViewer } from './ar-viewer.j
         scheduleAutoSave();
       });
 
-      document.getElementById('btnCloseQuickPopover')?.addEventListener('click', () => document.getElementById('quickPiecePopover').classList.add('hidden'));
+      document.getElementById('btnCloseQuickPopover')?.addEventListener('click', () => {
+        document.getElementById('quickPiecePopover').classList.add('hidden');
+        quickJointRotationDragState = null;
+        disposeQuickJointRotationGizmo();
+      });
       document.getElementById('btnRotateConnectedConnector')?.addEventListener('click', (e) => {
         const connector = state.selectedInstance;
         const increment = e.shiftKey ? -Math.PI / 4 : Math.PI / 4;
@@ -4452,41 +4618,48 @@ import { closeARViewer, initARViewerControls, openARViewer } from './ar-viewer.j
         scheduleAutoSave();
       });
 
-      const jointRotationDial = document.getElementById('qpJointRotationDial');
-      jointRotationDial?.addEventListener('pointerdown', event => {
-        const connector = state.selectedInstance;
+      const canvas = renderer.domElement;
+      const finishJointRotationDrag = event => {
+        const drag = quickJointRotationDragState;
+        if (!drag || (event && drag.pointerId !== event.pointerId)) return;
+        quickJointRotationDragState = null;
+        if (!drag.didRotate) return;
+        pushHistorySnapshot();
+        scheduleAutoSave();
+      };
+      canvas.addEventListener('pointerdown', event => {
+        if ((event.pointerType === 'mouse' && event.button !== 0) || !quickJointRotationGizmo) return;
+        const hit = getQuickJointRotationPointerData(event, true);
+        if (!hit) return;
+        const connector = state.sceneInstances.find(instance => instance.uid === quickJointRotationGizmo.connectorUid);
         const connection = getConnectorAxisConnection(connector);
         if (!connection || isInstanceLocked(connector) || isInstanceLocked(connection.axis)) return;
         event.preventDefault();
-        const rect = jointRotationDial.getBoundingClientRect();
-        const centerX = rect.left + rect.width / 2;
-        const centerY = rect.top + rect.height / 2;
+        event.stopImmediatePropagation();
         quickJointRotationDragState = {
           pointerId: event.pointerId,
           connector,
-          lastPointerAngle: Math.atan2(event.clientY - centerY, event.clientX - centerX),
+          lastPointerAngle: hit.angle,
           accumulatedAngle: 0,
           appliedAngle: 0,
           didRotate: false
         };
-        jointRotationDial.setPointerCapture(event.pointerId);
-      });
-      jointRotationDial?.addEventListener('pointermove', event => {
+        canvas.setPointerCapture(event.pointerId);
+      }, true);
+      canvas.addEventListener('pointermove', event => {
         const drag = quickJointRotationDragState;
         if (!drag || drag.pointerId !== event.pointerId) return;
-        const rect = jointRotationDial.getBoundingClientRect();
-        const centerX = rect.left + rect.width / 2;
-        const centerY = rect.top + rect.height / 2;
-        const dx = event.clientX - centerX;
-        const dy = event.clientY - centerY;
-        const pointerAngle = Math.atan2(dy, dx);
-        let deltaAngle = pointerAngle - drag.lastPointerAngle;
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        const hit = getQuickJointRotationPointerData(event);
+        if (!hit) return;
+        let deltaAngle = hit.angle - drag.lastPointerAngle;
         if (deltaAngle > Math.PI) deltaAngle -= Math.PI * 2;
         else if (deltaAngle < -Math.PI) deltaAngle += Math.PI * 2;
-        drag.lastPointerAngle = pointerAngle;
+        drag.lastPointerAngle = hit.angle;
         drag.accumulatedAngle += deltaAngle;
 
-        const fineAdjustment = Math.hypot(dx, dy) >= rect.width * 0.34;
+        const fineAdjustment = hit.radius >= quickJointRotationGizmo.radius * 0.86;
         const step = fineAdjustment ? Math.PI / 180 : Math.PI / 8;
         const targetAngle = Math.round(drag.accumulatedAngle / step) * step;
         const rotationDelta = targetAngle - drag.appliedAngle;
@@ -4499,28 +4672,13 @@ import { closeARViewer, initARViewerControls, openARViewer } from './ar-viewer.j
         drag.appliedAngle = targetAngle;
         drag.didRotate = true;
         updateQuickJointRotationDisplay(quickJointRotationDisplayAngle + rotationDelta, mode);
-      });
-      const finishJointRotationDrag = event => {
-        const drag = quickJointRotationDragState;
-        if (!drag || (event && drag.pointerId !== event.pointerId)) return;
-        quickJointRotationDragState = null;
-        if (!drag.didRotate) return;
-        pushHistorySnapshot();
-        scheduleAutoSave();
-      };
-      jointRotationDial?.addEventListener('pointerup', finishJointRotationDrag);
-      jointRotationDial?.addEventListener('pointercancel', finishJointRotationDrag);
-      jointRotationDial?.addEventListener('keydown', event => {
-        const increments = { ArrowUp: 1, ArrowRight: 1, ArrowDown: -1, ArrowLeft: -1 };
-        if (!Object.hasOwn(increments, event.key)) return;
-        event.preventDefault();
-        const connector = state.selectedInstance;
-        const connection = getConnectorAxisConnection(connector);
-        if (!connection) return;
-        const step = event.shiftKey ? Math.PI / 8 : Math.PI / 180;
-        const delta = increments[event.key] * step;
-        if (!rotateConnectorAroundConnectedAxis(connector, delta)) return;
-        updateQuickJointRotationDisplay(quickJointRotationDisplayAngle + delta);
+      }, true);
+      ['pointerup', 'pointercancel', 'lostpointercapture'].forEach(type => {
+        canvas.addEventListener(type, event => {
+          if (!quickJointRotationDragState || quickJointRotationDragState.pointerId !== event.pointerId) return;
+          event.stopImmediatePropagation();
+          finishJointRotationDrag(event);
+        }, true);
       });
 
       document.querySelectorAll('[data-qp-rot]').forEach(btn => {
@@ -5280,6 +5438,7 @@ import { closeARViewer, initARViewerControls, openARViewer } from './ar-viewer.j
       syncViewCubeOrientation();
       updateSceneNotesPositions();
       updateAnchoredFlexibleRods();
+      if (quickJointRotationGizmo) updateQuickJointRotationGizmoPose();
       renderer.render(scene, activeCamera);
     }
 
