@@ -1024,6 +1024,8 @@ import { closeARViewer, initARViewerControls, openARViewer } from './ar-viewer.j
       orbitControls.enabled = true;
       const button = document.getElementById('btnEditFlexibleRod');
       if (button) button.textContent = 'Editar curvatura';
+      const quickButton = document.getElementById('btnQpEditFlexibleRod');
+      if (quickButton) quickButton.textContent = 'Editar curvatura';
     }
 
     function toggleFlexibleEditor() {
@@ -1039,6 +1041,8 @@ import { closeARViewer, initARViewerControls, openARViewer } from './ar-viewer.j
       flexEditor.handlesGroup.visible = true;
       updateFlexibleHandles(inst);
       document.getElementById('btnEditFlexibleRod').textContent = 'Ocultar controles';
+      const quickButton = document.getElementById('btnQpEditFlexibleRod');
+      if (quickButton) quickButton.textContent = 'Ocultar controles';
       showToast('Arrastra el punto central para ajustar la curvatura; los extremos permanecen fijos.', 'info');
     }
 
@@ -1184,9 +1188,13 @@ import { closeARViewer, initARViewerControls, openARViewer } from './ar-viewer.j
       updateHingeAttachments(inst);
       const slider = document.getElementById('hingeAngleSlider');
       const label = document.getElementById('hingeAngleLabel');
+      const quickSlider = document.getElementById('qpHingeAngleSlider');
+      const quickLabel = document.getElementById('qpHingeAngleLabel');
       if (state.selectedInstance === inst) {
         if (slider) slider.value = String(Math.round(inst.hingeAngle));
         if (label) label.textContent = `${Math.round(inst.hingeAngle)}°`;
+        if (quickSlider) quickSlider.value = String(Math.round(inst.hingeAngle));
+        if (quickLabel) quickLabel.textContent = `${Math.round(inst.hingeAngle)}°`;
       }
       updateSceneNotesPositions();
     }
@@ -2769,6 +2777,14 @@ import { closeARViewer, initARViewerControls, openARViewer } from './ar-viewer.j
       const part = state.partsCatalog.find(p => p.id === inst.partId);
       document.getElementById('qpColorDot').style.backgroundColor = inst.colorHex;
       document.getElementById('qpPartName').textContent = part ? part.name : 'Pieza K\'nex';
+      const quickHingeSlider = document.getElementById('qpHingeAngleSlider');
+      const quickHingeLabel = document.getElementById('qpHingeAngleLabel');
+      if (quickHingeSlider && inst.isHinge) quickHingeSlider.value = String(Math.round(inst.hingeAngle || 0));
+      if (quickHingeLabel && inst.isHinge) quickHingeLabel.textContent = `${Math.round(inst.hingeAngle || 0)}°`;
+      document.getElementById('qpHingeControls')?.classList.toggle('hidden', !inst.isHinge);
+      document.getElementById('qpFlexibleControls')?.classList.toggle('hidden', !inst.isFlexible);
+      const quickFlexibleButton = document.getElementById('btnQpEditFlexibleRod');
+      if (quickFlexibleButton) quickFlexibleButton.textContent = flexEditor.active && flexEditor.instance === inst ? 'Ocultar controles' : 'Editar curvatura';
       const axisConnection = getConnectorAxisConnection(inst);
       const hasConnectedAxis = Boolean(axisConnection);
       quickJointAxisSliderState = null;
@@ -4208,13 +4224,25 @@ import { closeARViewer, initARViewerControls, openARViewer } from './ar-viewer.j
         setHingeAngle(state.selectedInstance, e.currentTarget.value);
         scheduleAutoSave();
       });
+      document.getElementById('qpHingeAngleSlider')?.addEventListener('input', (e) => {
+        setHingeAngle(state.selectedInstance, e.currentTarget.value);
+        scheduleAutoSave();
+      });
       document.getElementById('hingeAngleSlider')?.addEventListener('change', () => pushHistorySnapshot());
+      document.getElementById('qpHingeAngleSlider')?.addEventListener('change', () => pushHistorySnapshot());
       document.getElementById('btnResetHinge')?.addEventListener('click', () => {
         setHingeAngle(state.selectedInstance, 0);
         updateInspectorUI();
         pushHistorySnapshot();
         scheduleAutoSave();
       });
+      document.getElementById('btnQpResetHinge')?.addEventListener('click', () => {
+        setHingeAngle(state.selectedInstance, 0);
+        pushHistorySnapshot();
+        scheduleAutoSave();
+      });
+      document.getElementById('btnQpEditFlexibleRod')?.addEventListener('click', toggleFlexibleEditor);
+      document.getElementById('btnQpResetFlexibleRod')?.addEventListener('click', resetFlexibleRodShape);
       document.getElementById('btnGroupConnected')?.addEventListener('click', groupSelectedOrConnectedPieces);
       document.getElementById('btnAlignFaces')?.addEventListener('click', startFaceAlignment);
       document.getElementById('btnJoinMode')?.addEventListener('click', toggleJoinMode);

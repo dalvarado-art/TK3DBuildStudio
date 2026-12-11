@@ -655,6 +655,21 @@
           <select id="qpVariantSelect" class="w-full px-2.5 py-1.5 rounded-lg bg-cad-bg border border-cad-border text-xs text-cad-text focus:outline-none focus:border-[#567DF6] cursor-pointer"></select>
         </div>
 
+        <div id="qpHingeControls" class="hidden rounded-lg bg-cad-bg/70 border border-cad-border p-2 space-y-1.5">
+          <div class="flex items-center justify-between text-[10px] font-semibold text-cad-muted">
+            <label for="qpHingeAngleSlider">Ángulo de la bisagra</label>
+            <output id="qpHingeAngleLabel" class="font-mono text-cad-text">0°</output>
+          </div>
+          <input id="qpHingeAngleSlider" type="range" min="-110" max="110" step="1" value="0" class="w-full accent-[#567DF6] cursor-pointer" aria-label="Ángulo de la bisagra" />
+          <button id="btnQpResetHinge" type="button" class="w-full py-1 rounded-md bg-cad-surface hover:bg-cad-border border border-cad-border text-cad-text text-[10px] font-semibold transition">Enderezar bisagra (0°)</button>
+        </div>
+
+        <div id="qpFlexibleControls" class="hidden rounded-lg bg-cad-bg/70 border border-cad-border p-2 space-y-1.5">
+          <span class="block text-[10px] font-semibold uppercase tracking-wider text-cad-muted">Forma del eje flexible</span>
+          <button id="btnQpEditFlexibleRod" type="button" class="w-full py-1 rounded-md bg-cad-surface hover:bg-cad-border border border-cad-border text-cad-text text-[10px] font-semibold transition">Editar curvatura</button>
+          <button id="btnQpResetFlexibleRod" type="button" class="w-full py-1 rounded-md bg-cad-surface hover:bg-cad-border border border-cad-border text-cad-text text-[10px] font-semibold transition">Restablecer forma original</button>
+        </div>
+
         <!-- Girar sobre su eje -->
         <div id="qpStandardRotationSection" class="space-y-1">
           <span class="block text-[10px] font-semibold uppercase tracking-wider text-cad-muted">Girar sobre su eje (Shift: −45°):</span>
