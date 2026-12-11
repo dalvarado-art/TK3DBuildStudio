@@ -1,0 +1,122 @@
+const CACHE_NAME = 'knex-studio-shell-v18';
+const APP_SHELL = [
+  './',
+  './index.html',
+  './manifest.webmanifest',
+  './img/app-icon.svg',
+  './img/IsotipoTK-app.png',
+  './img/IsotipoTK-color.png',
+  './img/logo-modo-claro.svg',
+  './img/logo-modo-oscuro.svg',
+  './styles/tailwind.css',
+  './styles/tailwind.input.css',
+  './styles/app.css',
+  './styles/fonts.css',
+  './styles/fonts/tDbv2o-flEEny0FZhsfKu5WU4zr3E_BX0PnT8RD8yKwBNntkaToggR7BYRbKPxDcwg.woff2',
+  './styles/fonts/pxiByp8kv8JHgFVrLCz7Z1xlFQ.woff2',
+  './styles/fonts/pxiByp8kv8JHgFVrLDz8Z1xlFQ.woff2',
+  './styles/fonts/pxiByp8kv8JHgFVrLEj6Z1xlFQ.woff2',
+  './styles/fonts/pxiByp8kv8JHgFVrLGT9Z1xlFQ.woff2',
+  './styles/fonts/pxiEyp8kv8JHgFVrJJfecg.woff2',
+  './js/main.js',
+  './js/mobile-pwa.js',
+  './js/ar-viewer.js',
+  './js/state.js',
+  './js/catalog-data.js',
+  './js/geometry-factories.js',
+  './js/storage/catalog-db.js',
+  './vendor/three/build/three.module.js',
+  './vendor/three/examples/jsm/controls/OrbitControls.js',
+  './vendor/three/examples/jsm/controls/TransformControls.js',
+  './vendor/three/examples/jsm/loaders/STLLoader.js',
+  './vendor/three/examples/jsm/exporters/GLTFExporter.js',
+  './vendor/three/examples/jsm/utils/TextureUtils.js',
+  './modelos/acomple-azul-con-azul.stl',
+  './modelos/acomple-gris-con-gris.stl',
+  './modelos/acople-gris-con-azul.stl',
+  './modelos/bisagra-azul-negra.stl',
+  './modelos/caucho-jumbo.stl',
+  './modelos/caucho-mediano.stl',
+  './modelos/caucho-peque%C3%B1o.stl',
+  './modelos/clip-beige-de-seguridad.stl',
+  './modelos/conector-amarillo.stl',
+  './modelos/conector-azul-con-acople.stl',
+  './modelos/conector-blanco.stl',
+  './modelos/conector-gris-a-45.stl',
+  './modelos/conector-gris-con-acople.stl',
+  './modelos/conector-morado.stl',
+  './modelos/conector-naranja.stl',
+  './modelos/conector-rojo.stl',
+  './modelos/conector-verde.stl',
+  './modelos/eje-amarilo.stl',
+  './modelos/eje-azul.stl',
+  './modelos/eje-blanco.stl',
+  './modelos/eje-gris.stl',
+  './modelos/eje-rojo.stl',
+  './modelos/eje-verde-flexible.stl',
+  './modelos/eje-verde.stl',
+  './modelos/engrane-amarillo-grande.stl',
+  './modelos/engrane-amarillo-mediano.stl',
+  './modelos/engrane-azul-pequeno.stl',
+  './modelos/espaciador-celeste.stl',
+  './modelos/polea-grande.stl',
+  './modelos/polea-pequena.stl'
+];
+
+self.addEventListener('install', event => {
+  event.waitUntil(
+    caches.open(CACHE_NAME)
+      .then(cache => cache.addAll(APP_SHELL))
+      .then(() => self.skipWaiting())
+  );
+});
+
+self.addEventListener('activate', event => {
+  event.waitUntil(
+    caches.keys()
+      .then(keys => Promise.all(
+        keys.filter(key => key.startsWith('knex-studio-shell-') && key !== CACHE_NAME)
+          .map(key => caches.delete(key))
+      ))
+      .then(() => self.clients.claim())
+  );
+});
+
+self.addEventListener('fetch', event => {
+  const request = event.request;
+  if (request.method !== 'GET') return;
+
+  const url = new URL(request.url);
+  if (url.origin !== self.location.origin) return;
+
+  if (request.mode === 'navigate') {
+    event.respondWith((async () => {
+      try {
+        const response = await fetch(request);
+        if (response.ok) {
+          const cache = await caches.open(CACHE_NAME);
+          await cache.put(request, response.clone());
+        }
+        return response;
+      } catch {
+        const cachedPage = await caches.match(request) ||
+          await caches.match(new URL('./index.html', self.registration.scope).href);
+        if (cachedPage) return cachedPage;
+        return Response.error();
+      }
+    })());
+    return;
+  }
+
+  event.respondWith((async () => {
+    const cached = await caches.match(request);
+    if (cached) return cached;
+
+    const response = await fetch(request);
+    if (response.ok) {
+      const cache = await caches.open(CACHE_NAME);
+      await cache.put(request, response.clone());
+    }
+    return response;
+  })());
+});
