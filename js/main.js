@@ -2323,14 +2323,8 @@ import { closeARViewer, initARViewerControls, openARViewer } from './ar-viewer.j
       const currentTargetPort = getInstanceWorldPorts(receiver).find(port => port.index === portIndex);
       let translation;
       if (isForceFitPair) {
-        const axisPort = isMovingAxisPort ? rotatedMovingPort : currentTargetPort;
-        const connectorSlot = isMovingAxisPort ? currentTargetPort : rotatedMovingPort;
-        const axisDirection = (axisPort.worldAxisDir || axisPort.worldDir).clone().normalize();
-        const offset = connectorSlot.worldPos.clone().sub(axisPort.worldPos);
-        const closestPoint = axisPort.worldPos.clone().addScaledVector(axisDirection, offset.dot(axisDirection));
-        translation = isMovingAxisPort
-          ? connectorSlot.worldPos.clone().sub(closestPoint)
-          : closestPoint.clone().sub(connectorSlot.worldPos);
+        // En la unión manual se alinean exactamente los dos marcadores elegidos.
+        translation = currentTargetPort.worldPos.clone().sub(rotatedMovingPort.worldPos);
       } else {
         translation = currentTargetPort.worldPos.clone().sub(rotatedMovingPort.worldPos);
       }
