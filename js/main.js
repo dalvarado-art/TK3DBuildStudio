@@ -1116,8 +1116,16 @@ import { closeARViewer, initARViewerControls, openARViewer } from './ar-viewer.j
       gizmoConnectedMembers = members;
       if (members.length === 0 || (state.transformMode !== 'translate' && state.transformMode !== 'rotate')) {
         transformControls.detach();
+        disposeSelectionRotationGizmo();
         return;
       }
+      if (state.transformMode === 'rotate') {
+        transformControls.detach();
+        if (quickJointRotationGizmo) disposeQuickJointRotationGizmo();
+        showSelectionRotationGizmo();
+        return;
+      }
+      disposeSelectionRotationGizmo();
       const center = new THREE.Vector3();
       members.forEach(m => center.add(m.mesh.position));
       center.divideScalar(members.length);
@@ -1169,9 +1177,10 @@ import { closeARViewer, initARViewerControls, openARViewer } from './ar-viewer.j
         : 'Selecciona dos piezas. Alinearás la cara de la última seleccionada con la de la otra pieza.';
     }
 
-    function setToolMode(mode) {
+    function setToolMode(mode, rotationAxis = null) {
       if (faceAlignState.active) cancelFaceAlignment();
       state.transformMode = mode;
+      if (mode === 'rotate' && ['x', 'y', 'z'].includes(rotationAxis)) selectionRotationPreferredAxis = rotationAxis;
       ['btnModeDrag', 'btnModeOrbit', 'btnModeTranslate', 'btnModeRotate'].forEach(id => {
         document.getElementById(id)?.classList.remove('active');
       });
@@ -1185,6 +1194,11 @@ import { closeARViewer, initARViewerControls, openARViewer } from './ar-viewer.j
       renderer.domElement.style.cursor = mode === 'orbit' ? 'grab' : 'default';
       updateOrbitMouseMapping();
       attachGizmoToSelection();
+      const quickPopover = document.getElementById('quickPiecePopover');
+      if (mode !== 'rotate' && quickPopover && !quickPopover.classList.contains('hidden')) {
+        const connection = getConnectorAxisConnection(state.selectedInstance);
+        if (connection?.connectorPort.type === 'hole') showQuickJointRotationGizmo(state.selectedInstance, connection);
+      }
     }
 
     function setHingeAngle(inst, angleDeg) {
@@ -1296,7 +1310,7 @@ import { closeARViewer, initARViewerControls, openARViewer } from './ar-viewer.j
       });
     }
 
-    function rotateSelectionAroundCenter(axis, angleRad) {
+    function rotateSelectionAroundCenter(axis, angleRad, updateGizmo = true) {
       const selected = getActiveSelectionMembers();
       const members = selected.length === 1
         ? getConnectedAssemblyMembers(selected[0], selected)
@@ -1314,7 +1328,10 @@ import { closeARViewer, initARViewerControls, openARViewer } from './ar-viewer.j
         m.mesh.quaternion.premultiply(q);
       });
       updateHingeAttachmentsForMoved(members);
-      attachGizmoToSelection();
+      state.anchoredFlexibleRodsDirty = true;
+      refreshAllFlexibleInstanceEdges();
+      updateSceneNotesPositions();
+      if (updateGizmo) attachGizmoToSelection();
     }
 
     function alignSelectedFlushToPlane() {
@@ -2580,12 +2597,16 @@ import { closeARViewer, initARViewerControls, openARViewer } from './ar-viewer.j
       document.getElementById('quickPiecePopover')?.classList.add('hidden');
       quickJointRotationDragState = null;
       disposeQuickJointRotationGizmo();
+      if (state.transformMode === 'rotate' && getActiveSelectionMembers().length) attachGizmoToSelection();
     }
 
     let quickJointAxisSliderState = null;
     let quickJointRotationDragState = null;
     let quickJointRotationDisplayAngle = 0;
     let quickJointRotationGizmo = null;
+    let selectionRotationGizmo = null;
+    let selectionRotationDragState = null;
+    let selectionRotationPreferredAxis = 'y';
     const quickJointRotationRaycaster = new THREE.Raycaster();
     const quickJointRotationNdc = new THREE.Vector2();
 
@@ -2641,6 +2662,7 @@ import { closeARViewer, initARViewerControls, openARViewer } from './ar-viewer.j
     }
 
     function showQuickJointRotationGizmo(connector, connection) {
+      disposeSelectionRotationGizmo();
       disposeQuickJointRotationGizmo();
       if (!connector?.mesh || !connection || isInstanceLocked(connector) || isInstanceLocked(connection.axis)) return;
       connector.mesh.updateMatrixWorld(true);
@@ -2748,6 +2770,199 @@ import { closeARViewer, initARViewerControls, openARViewer } from './ar-viewer.j
       const fromPivot = point.sub(gizmo.pivot);
       return {
         angle: Math.atan2(fromPivot.dot(gizmo.basisY), fromPivot.dot(gizmo.basisX)),
+        radius: fromPivot.length()
+      };
+    }
+
+    function disposeSelectionRotationGizmo() {
+      if (!selectionRotationGizmo) return;
+      scene.remove(selectionRotationGizmo.group);
+      selectionRotationGizmo.group.traverse(object => {
+        object.geometry?.dispose();
+        if (Array.isArray(object.material)) object.material.forEach(material => {
+          material.map?.dispose();
+          material.dispose();
+        });
+        else if (object.material) {
+          object.material.map?.dispose();
+          object.material.dispose();
+        }
+      });
+      selectionRotationGizmo = null;
+      selectionRotationDragState = null;
+    }
+
+    function getRotationSelectionMembers() {
+      const selected = getActiveSelectionMembers();
+      return selected.length === 1
+        ? getConnectedAssemblyMembers(selected[0], selected)
+        : selected;
+    }
+
+    function updateSelectionRotationGizmoPose() {
+      const gizmo = selectionRotationGizmo;
+      if (!gizmo) return false;
+      const members = getRotationSelectionMembers().filter(member => member.mesh?.visible);
+      if (!members.length) {
+        disposeSelectionRotationGizmo();
+        return false;
+      }
+      gizmo.members = members;
+      const pivot = new THREE.Vector3();
+      const bounds = new THREE.Box3();
+      members.forEach(member => {
+        member.mesh.updateMatrixWorld(true);
+        pivot.add(member.mesh.position);
+        bounds.expandByObject(member.mesh);
+      });
+      pivot.divideScalar(members.length);
+      gizmo.pivot.copy(pivot);
+      gizmo.group.position.copy(pivot);
+      gizmo.group.updateMatrixWorld(true);
+      gizmo.rings.forEach(ring => {
+        ring.axisDirection.set(ring.axis === 'x' ? 1 : 0, ring.axis === 'y' ? 1 : 0, ring.axis === 'z' ? 1 : 0);
+        ring.group.quaternion.setFromUnitVectors(ring.localNormal, ring.axisDirection);
+        ring.group.updateMatrixWorld(true);
+        ring.basisX.set(1, 0, 0).applyQuaternion(ring.group.quaternion).normalize();
+        ring.basisY.set(0, 1, 0).applyQuaternion(ring.group.quaternion).normalize();
+      });
+      return true;
+    }
+
+    function showSelectionRotationGizmo() {
+      disposeSelectionRotationGizmo();
+      const members = getRotationSelectionMembers().filter(member => member.mesh?.visible);
+      if (!members.length) return;
+      const bounds = new THREE.Box3();
+      members.forEach(member => {
+        member.mesh.updateMatrixWorld(true);
+        bounds.expandByObject(member.mesh);
+      });
+      const size = new THREE.Vector3();
+      bounds.getSize(size);
+      const radius = Math.max(size.x, size.y, size.z, 24) * 1.2 + 16;
+      const group = new THREE.Group();
+      group.name = 'selection-rotation-gizmo';
+      const axes = [
+        { axis: 'x', color: 0xef5350 },
+        { axis: 'y', color: 0x35c98a },
+        { axis: 'z', color: 0x28b8e8 }
+      ];
+      const rings = axes.map(({ axis, color }) => {
+        const ringGroup = new THREE.Group();
+        const band = new THREE.Mesh(
+          new THREE.RingGeometry(radius * 0.72, radius, 96),
+          new THREE.MeshBasicMaterial({
+            color,
+            side: THREE.DoubleSide,
+            transparent: true,
+            opacity: axis === selectionRotationPreferredAxis ? 0.3 : 0.13,
+            depthTest: false,
+            depthWrite: false
+          })
+        );
+        band.renderOrder = 1000;
+        ringGroup.add(band);
+        const outline = new THREE.Mesh(
+          new THREE.TorusGeometry(radius, Math.max(0.35, radius * 0.006), 5, 128),
+          new THREE.MeshBasicMaterial({ color, transparent: true, opacity: axis === selectionRotationPreferredAxis ? 0.95 : 0.55, depthTest: false, depthWrite: false })
+        );
+        outline.renderOrder = 1001;
+        ringGroup.add(outline);
+
+        const positions = [];
+        for (let index = 0; index < 16; index++) {
+          const angle = index * Math.PI / 8;
+          const innerRadius = radius * (index % 4 === 0 ? 0.86 : 0.92);
+          positions.push(
+            Math.cos(angle) * innerRadius, Math.sin(angle) * innerRadius, 0.08,
+            Math.cos(angle) * radius * 1.025, Math.sin(angle) * radius * 1.025, 0.08
+          );
+        }
+        const ticksGeometry = new THREE.BufferGeometry();
+        ticksGeometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+        const ticks = new THREE.LineSegments(ticksGeometry, new THREE.LineBasicMaterial({
+          color, transparent: true, opacity: 0.75, depthTest: false, depthWrite: false
+        }));
+        ticks.renderOrder = 1002;
+        ringGroup.add(ticks);
+
+        const labelCanvas = document.createElement('canvas');
+        labelCanvas.width = 176;
+        labelCanvas.height = 64;
+        const labelTexture = new THREE.CanvasTexture(labelCanvas);
+        const label = new THREE.Sprite(new THREE.SpriteMaterial({
+          map: labelTexture, transparent: true, depthTest: false, depthWrite: false
+        }));
+        label.position.set(radius * 0.78, -radius * 0.68, 0.1);
+        label.scale.set(radius * 0.58, radius * 0.22, 1);
+        label.renderOrder = 1003;
+        label.userData.labelCanvas = labelCanvas;
+        label.userData.labelTexture = labelTexture;
+        ringGroup.add(label);
+        group.add(ringGroup);
+        return {
+          axis,
+          group: ringGroup,
+          band,
+          radius,
+          localNormal: new THREE.Vector3(0, 0, 1),
+          axisDirection: new THREE.Vector3(),
+          basisX: new THREE.Vector3(),
+          basisY: new THREE.Vector3(),
+          label
+        };
+      });
+      scene.add(group);
+      selectionRotationGizmo = { group, rings, members, pivot: new THREE.Vector3() };
+      updateSelectionRotationGizmoPose();
+      rings.forEach(ring => updateSelectionRotationAngleLabel(ring, 0));
+    }
+
+    function updateSelectionRotationAngleLabel(ring, angleRad) {
+      const canvas = ring?.label?.userData.labelCanvas;
+      const texture = ring?.label?.userData.labelTexture;
+      if (!canvas || !texture) return;
+      const context = canvas.getContext('2d');
+      const degrees = Math.round(THREE.MathUtils.radToDeg(angleRad) * 10) / 10;
+      const display = `${Number.isInteger(degrees) ? degrees.toFixed(0) : degrees.toFixed(1)}°`;
+      context.clearRect(0, 0, canvas.width, canvas.height);
+      context.fillStyle = 'rgba(255,255,255,0.96)';
+      context.strokeStyle = `#${ring.band.material.color.getHexString()}`;
+      context.lineWidth = 3;
+      context.beginPath();
+      context.roundRect(3, 3, canvas.width - 6, canvas.height - 6, 14);
+      context.fill();
+      context.stroke();
+      context.fillStyle = '#17212b';
+      context.font = 'bold 30px sans-serif';
+      context.textAlign = 'center';
+      context.textBaseline = 'middle';
+      context.fillText(display, canvas.width / 2, canvas.height / 2);
+      texture.needsUpdate = true;
+    }
+
+    function getSelectionRotationPointerData(event, requireRingHit = false) {
+      if (!selectionRotationGizmo || !updateSelectionRotationGizmoPose()) return null;
+      const rect = renderer.domElement.getBoundingClientRect();
+      if (!rect.width || !rect.height) return null;
+      quickJointRotationNdc.set(
+        ((event.clientX - rect.left) / rect.width) * 2 - 1,
+        -((event.clientY - rect.top) / rect.height) * 2 + 1
+      );
+      quickJointRotationRaycaster.setFromCamera(quickJointRotationNdc, activeCamera);
+      const gizmo = selectionRotationGizmo;
+      const hit = quickJointRotationRaycaster.intersectObjects(gizmo.rings.map(ring => ring.band), false)[0];
+      if (requireRingHit && !hit) return null;
+      const ring = selectionRotationDragState?.ring || (hit && gizmo.rings.find(item => item.band === hit.object));
+      if (!ring) return null;
+      const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(ring.axisDirection, gizmo.pivot);
+      const point = quickJointRotationRaycaster.ray.intersectPlane(plane, new THREE.Vector3());
+      if (!point) return null;
+      const fromPivot = point.sub(gizmo.pivot);
+      return {
+        ring,
+        angle: Math.atan2(fromPivot.dot(ring.basisY), fromPivot.dot(ring.basisX)),
         radius: fromPivot.length()
       };
     }
@@ -2936,7 +3151,7 @@ import { closeARViewer, initARViewerControls, openARViewer } from './ar-viewer.j
       document.getElementById('qpStandardRotationSection')?.classList.toggle('hidden', hasConnectedAxis);
       document.getElementById('qpJointRotationSection')?.classList.toggle('hidden', !hasConnectedAxis);
       document.getElementById('qpColorSection')?.classList.toggle('hidden', hasConnectedAxis);
-      if (hasRotatableHoleConnection && !jointControlsLocked) showQuickJointRotationGizmo(inst, axisConnection);
+      if (hasRotatableHoleConnection && !jointControlsLocked && state.transformMode !== 'rotate') showQuickJointRotationGizmo(inst, axisConnection);
       else disposeQuickJointRotationGizmo();
       pop.style.width = hasConnectedAxis ? 'min(18rem, calc(100vw - 1.5rem))' : '';
       pop.style.padding = hasConnectedAxis ? '0.65rem' : '';
@@ -4715,12 +4930,7 @@ import { closeARViewer, initARViewerControls, openARViewer } from './ar-viewer.j
       });
       document.getElementById('btnResetInitialPosition')?.addEventListener('click', resetSelectedPartOrientation);
       document.querySelectorAll('.quick-rot-btn').forEach(btn => {
-        btn.addEventListener('click', (e) => {
-          rotateSelectionAroundCenter(btn.dataset.rotAxis, e.shiftKey ? -Math.PI / 4 : Math.PI / 4);
-          updateInspectorUI();
-          pushHistorySnapshot();
-          scheduleAutoSave();
-        });
+        btn.addEventListener('click', () => setToolMode('rotate', btn.dataset.rotAxis));
       });
       document.getElementById('inspQuickColors')?.addEventListener('click', (e) => {
         const swatch = e.target.closest('[data-insp-color]');
@@ -4738,14 +4948,9 @@ import { closeARViewer, initARViewerControls, openARViewer } from './ar-viewer.j
         document.getElementById('quickPiecePopover').classList.add('hidden');
         quickJointRotationDragState = null;
         disposeQuickJointRotationGizmo();
+        if (state.transformMode === 'rotate') attachGizmoToSelection();
       });
-      document.getElementById('btnRotateConnectedConnector')?.addEventListener('click', (e) => {
-        const connector = state.selectedInstance;
-        const increment = e.shiftKey ? -Math.PI / 4 : Math.PI / 4;
-        if (!rotateConnectorAroundConnectedAxis(connector, increment)) return;
-        updateQuickJointRotationDisplay(quickJointRotationDisplayAngle + increment);
-        showToast('Conector girado sobre el eje; la unión se mantuvo.', 'success');
-      });
+      document.getElementById('btnRotateConnectedConnector')?.addEventListener('click', () => setToolMode('rotate'));
       const axisOffsetSlider = document.getElementById('qpAxisOffsetSlider');
       axisOffsetSlider?.addEventListener('input', event => {
         const connector = state.selectedInstance;
@@ -4768,6 +4973,62 @@ import { closeARViewer, initARViewerControls, openARViewer } from './ar-viewer.j
       });
 
       const canvas = renderer.domElement;
+      const finishSelectionRotationDrag = event => {
+        const drag = selectionRotationDragState;
+        if (!drag || (event && drag.pointerId !== event.pointerId)) return;
+        selectionRotationDragState = null;
+        if (!drag.didRotate) return;
+        pushHistorySnapshot();
+        scheduleAutoSave();
+      };
+      canvas.addEventListener('pointerdown', event => {
+        if ((event.pointerType === 'mouse' && event.button !== 0) || !selectionRotationGizmo) return;
+        const hit = getSelectionRotationPointerData(event, true);
+        if (!hit) return;
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        selectionRotationDragState = {
+          pointerId: event.pointerId,
+          ring: hit.ring,
+          lastPointerAngle: hit.angle,
+          accumulatedAngle: 0,
+          appliedAngle: 0,
+          didRotate: false
+        };
+        canvas.setPointerCapture(event.pointerId);
+      }, true);
+      canvas.addEventListener('pointermove', event => {
+        const drag = selectionRotationDragState;
+        if (!drag || drag.pointerId !== event.pointerId) return;
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        const hit = getSelectionRotationPointerData(event);
+        if (!hit) return;
+        let deltaAngle = hit.angle - drag.lastPointerAngle;
+        if (deltaAngle > Math.PI) deltaAngle -= Math.PI * 2;
+        else if (deltaAngle < -Math.PI) deltaAngle += Math.PI * 2;
+        drag.lastPointerAngle = hit.angle;
+        drag.accumulatedAngle += deltaAngle;
+
+        const fineAdjustment = hit.radius >= drag.ring.radius * 0.86;
+        const step = fineAdjustment ? Math.PI / 180 : Math.PI / 8;
+        const targetAngle = Math.round(drag.accumulatedAngle / step) * step;
+        const rotationDelta = targetAngle - drag.appliedAngle;
+        if (Math.abs(rotationDelta) < 0.0001) return;
+        rotateSelectionAroundCenter(drag.ring.axis, rotationDelta, false);
+        drag.appliedAngle = targetAngle;
+        drag.didRotate = true;
+        updateSelectionRotationAngleLabel(drag.ring, drag.accumulatedAngle);
+        updateSelectionRotationGizmoPose();
+      }, true);
+      ['pointerup', 'pointercancel', 'lostpointercapture'].forEach(type => {
+        canvas.addEventListener(type, event => {
+          if (!selectionRotationDragState || selectionRotationDragState.pointerId !== event.pointerId) return;
+          event.stopImmediatePropagation();
+          finishSelectionRotationDrag(event);
+        }, true);
+      });
+
       const finishJointRotationDrag = event => {
         const drag = quickJointRotationDragState;
         if (!drag || (event && drag.pointerId !== event.pointerId)) return;
@@ -4831,12 +5092,7 @@ import { closeARViewer, initARViewerControls, openARViewer } from './ar-viewer.j
       });
 
       document.querySelectorAll('[data-qp-rot]').forEach(btn => {
-        btn.addEventListener('click', (e) => {
-          rotateSelectionAroundCenter(btn.dataset.qpRot, e.shiftKey ? -Math.PI / 4 : Math.PI / 4);
-          updateInspectorUI();
-          pushHistorySnapshot();
-          scheduleAutoSave();
-        });
+        btn.addEventListener('click', () => setToolMode('rotate', btn.dataset.qpRot));
       });
       document.getElementById('qpColorSwatches')?.addEventListener('click', (e) => {
         const swatch = e.target.closest('[data-qp-color]');
@@ -4910,8 +5166,7 @@ import { closeARViewer, initARViewerControls, openARViewer } from './ar-viewer.j
         else if (action === 'mirror-x') await mirrorSelectedSubassembly('x');
         else if (action === 'mirror-z') await mirrorSelectedSubassembly('z');
         else if (action === 'hide') hideSelectedPieces();
-        else if (action === 'rot45') { rotateSelectionAroundCenter('y', Math.PI / 4); updateInspectorUI(); pushHistorySnapshot(); scheduleAutoSave(); }
-        else if (action === 'rot90') { rotateSelectionAroundCenter('y', Math.PI / 2); updateInspectorUI(); pushHistorySnapshot(); scheduleAutoSave(); }
+        else if (action === 'rot45' || action === 'rot90') setToolMode('rotate');
         else if (action === 'group') groupSelectedOrConnectedPieces();
         else if (action === 'ungroup') ungroupSelectedPieces();
         else if (action === 'isolate') toggleIsolateSubassembly();
@@ -5491,15 +5746,7 @@ import { closeARViewer, initARViewerControls, openARViewer } from './ar-viewer.j
       if (!ctrl && key === 'v') { setToolMode('drag'); return; }
       if (!ctrl && key === 'o') { setToolMode('orbit'); return; }
       if (!ctrl && key === 'r') {
-        if (state.selectedInstance) {
-          const stepRad = e.shiftKey ? Math.PI / 2 : Math.PI / 4;
-          rotateSelectionAroundCenter('y', stepRad);
-          updateInspectorUI();
-          pushHistorySnapshot();
-          scheduleAutoSave();
-        } else {
-          setToolMode('rotate');
-        }
+        setToolMode('rotate');
         return;
       }
       if (!ctrl && key === 'g') { alignSelectedFlushToPlane(); return; }
@@ -5588,6 +5835,7 @@ import { closeARViewer, initARViewerControls, openARViewer } from './ar-viewer.j
       updateSceneNotesPositions();
       updateAnchoredFlexibleRods();
       if (quickJointRotationGizmo) updateQuickJointRotationGizmoPose();
+      if (selectionRotationGizmo) updateSelectionRotationGizmoPose();
       renderer.render(scene, activeCamera);
     }
 
