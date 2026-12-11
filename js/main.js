@@ -2471,6 +2471,10 @@ import { closeARViewer, initARViewerControls, openARViewer } from './ar-viewer.j
       document.getElementById('quickPiecePopover')?.classList.add('hidden');
     }
 
+    let quickJointAxisSliderState = null;
+    let quickJointRotationDragState = null;
+    let quickJointRotationDisplayAngle = 0;
+
     function getConnectorAxisConnection(connector) {
       if (state.partsCatalog.find(item => item.id === connector?.partId)?.category !== 'Conectores') return null;
       const connectorPorts = getInstanceWorldPorts(connector);
@@ -2486,11 +2490,11 @@ import { closeARViewer, initARViewerControls, openARViewer } from './ar-viewer.j
       return null;
     }
 
-    function rotateConnectorAroundConnectedAxis(connector, angleRad) {
+    function rotateConnectorAroundConnectedAxis(connector, angleRad, recordHistory = true) {
       const connection = getConnectorAxisConnection(connector);
       if (!connection || isInstanceLocked(connector) || isInstanceLocked(connection.axis)) return false;
       const pivot = connection.connectorPort.worldPos.clone();
-      const axis = connection.axisPort.worldDir.clone().normalize();
+      const axis = (connection.axisPort.worldAxisDir || connection.axisPort.worldDir).clone().normalize();
       const rotation = new THREE.Quaternion().setFromAxisAngle(axis, angleRad);
       connector.mesh.position.sub(pivot).applyQuaternion(rotation).add(pivot);
       connector.mesh.quaternion.premultiply(rotation);
@@ -2498,7 +2502,7 @@ import { closeARViewer, initARViewerControls, openARViewer } from './ar-viewer.j
 
       const connectorPort = getInstanceWorldPorts(connector).find(port => port.index === connection.connectorPort.index);
       const axisPort = getInstanceWorldPorts(connection.axis).find(port => port.index === connection.axisPort.index);
-      if (!arePortsConnected(connectorPort, axisPort)) {
+      if (!connectorPort || !axisPort || !arePortsConnected(connectorPort, axisPort)) {
         connector.mesh.position.sub(pivot).applyQuaternion(rotation.clone().invert()).add(pivot);
         connector.mesh.quaternion.premultiply(rotation.clone().invert());
         connector.mesh.updateMatrixWorld(true);
@@ -2508,9 +2512,89 @@ import { closeARViewer, initARViewerControls, openARViewer } from './ar-viewer.j
       state.anchoredFlexibleRodsDirty = true;
       refreshAllFlexibleInstanceEdges();
       updateSceneNotesPositions();
-      pushHistorySnapshot();
-      scheduleAutoSave();
+      if (recordHistory) {
+        pushHistorySnapshot();
+        scheduleAutoSave();
+      }
       return true;
+    }
+
+    function configureQuickJointAxisSlider(connector, connection) {
+      const slider = document.getElementById('qpAxisOffsetSlider');
+      const value = document.getElementById('qpAxisOffsetValue');
+      if (!slider || !connection) return;
+      const axisDirection = (connection.axisPort.worldAxisDir || connection.axisPort.worldDir).clone().normalize();
+      const halfLength = connection.axisPort.halfLength || 18;
+      const axialPosition = connection.connectorPort.worldPos.clone()
+        .sub(connection.axisPort.worldPos)
+        .dot(axisDirection);
+      const minOffset = Math.min(0, -halfLength - axialPosition);
+      const maxOffset = Math.max(0, halfLength - axialPosition);
+      const locked = isInstanceLocked(connector) || isInstanceLocked(connection.axis);
+
+      quickJointAxisSliderState = {
+        connectorUid: connector.uid,
+        axisUid: connection.axis.uid,
+        connectorPortIndex: connection.connectorPort.index,
+        axisPortIndex: connection.axisPort.index,
+        basePosition: connector.mesh.position.clone(),
+        axisDirection,
+        minOffset,
+        maxOffset,
+        currentOffset: 0,
+        committedOffset: 0
+      };
+      slider.min = minOffset.toFixed(2);
+      slider.max = maxOffset.toFixed(2);
+      slider.step = '0.5';
+      slider.value = '0';
+      slider.disabled = locked;
+      if (value) value.textContent = '0 mm';
+    }
+
+    function moveConnectedConnectorAlongAxis(connector, offset) {
+      const edit = quickJointAxisSliderState;
+      if (!edit || connector?.uid !== edit.connectorUid || isInstanceLocked(connector)) return false;
+      const axis = state.sceneInstances.find(instance => instance.uid === edit.axisUid);
+      if (!axis?.mesh || isInstanceLocked(axis)) return false;
+
+      const connection = getConnectorAxisConnection(connector);
+      if (!connection || connection.axis.uid !== edit.axisUid ||
+          connection.connectorPort.index !== edit.connectorPortIndex ||
+          connection.axisPort.index !== edit.axisPortIndex) return false;
+
+      const previousPosition = connector.mesh.position.clone();
+      connector.mesh.position.copy(edit.basePosition).addScaledVector(edit.axisDirection, offset);
+      connector.mesh.updateMatrixWorld(true);
+      const connectorPort = getInstanceWorldPorts(connector).find(port => port.index === edit.connectorPortIndex);
+      const axisPort = getInstanceWorldPorts(axis).find(port => port.index === edit.axisPortIndex);
+      if (!connectorPort || !axisPort || !arePortsConnected(connectorPort, axisPort)) {
+        connector.mesh.position.copy(previousPosition);
+        connector.mesh.updateMatrixWorld(true);
+        return false;
+      }
+
+      edit.currentOffset = offset;
+      state.anchoredFlexibleRodsDirty = true;
+      refreshAllFlexibleInstanceEdges();
+      updateSceneNotesPositions();
+      return true;
+    }
+
+    function updateQuickJointRotationDisplay(angleRad, mode = 'Centro: 22.5° · borde: 1°') {
+      quickJointRotationDisplayAngle = angleRad;
+      const degrees = Math.round(THREE.MathUtils.radToDeg(angleRad) * 10) / 10;
+      const display = `${Number.isInteger(degrees) ? degrees.toFixed(0) : degrees.toFixed(1)}°`;
+      const value = document.getElementById('qpJointRotationValue');
+      const dialText = document.getElementById('qpJointRotationDialText');
+      const pointer = document.getElementById('qpJointRotationPointer');
+      const dial = document.getElementById('qpJointRotationDial');
+      const modeLabel = document.getElementById('qpJointRotationMode');
+      if (value) value.textContent = display;
+      if (dialText) dialText.textContent = display;
+      if (pointer) pointer.setAttribute('transform', `rotate(${degrees} 36 36)`);
+      if (dial) dial.setAttribute('aria-valuenow', String(degrees));
+      if (modeLabel) modeLabel.textContent = mode;
     }
 
     function openQuickPiecePopover(inst) {
@@ -2519,7 +2603,24 @@ import { closeARViewer, initARViewerControls, openARViewer } from './ar-viewer.j
       const part = state.partsCatalog.find(p => p.id === inst.partId);
       document.getElementById('qpColorDot').style.backgroundColor = inst.colorHex;
       document.getElementById('qpPartName').textContent = part ? part.name : 'Pieza K\'nex';
-      const hasConnectedAxis = Boolean(getConnectorAxisConnection(inst));
+      const axisConnection = getConnectorAxisConnection(inst);
+      const hasConnectedAxis = Boolean(axisConnection);
+      quickJointAxisSliderState = null;
+      quickJointRotationDragState = null;
+      quickJointRotationDisplayAngle = 0;
+      if (axisConnection) configureQuickJointAxisSlider(inst, axisConnection);
+      updateQuickJointRotationDisplay(0);
+
+      const rotationDial = document.getElementById('qpJointRotationDial');
+      const jointControlsLocked = Boolean(axisConnection &&
+        (isInstanceLocked(inst) || isInstanceLocked(axisConnection.axis)));
+      if (rotationDial) {
+        rotationDial.setAttribute('aria-disabled', String(jointControlsLocked));
+        rotationDial.style.pointerEvents = jointControlsLocked ? 'none' : '';
+        rotationDial.style.opacity = jointControlsLocked ? '0.45' : '';
+      }
+      const rotateButton = document.getElementById('btnRotateConnectedConnector');
+      if (rotateButton) rotateButton.disabled = jointControlsLocked;
 
       const varSection = document.getElementById('qpVariantSection');
       const varSelect = document.getElementById('qpVariantSelect');
@@ -2538,7 +2639,7 @@ import { closeARViewer, initARViewerControls, openARViewer } from './ar-viewer.j
       document.getElementById('qpStandardRotationSection')?.classList.toggle('hidden', hasConnectedAxis);
       document.getElementById('qpJointRotationSection')?.classList.toggle('hidden', !hasConnectedAxis);
       document.getElementById('qpColorSection')?.classList.toggle('hidden', hasConnectedAxis);
-      pop.style.width = hasConnectedAxis ? '15rem' : '';
+      pop.style.width = hasConnectedAxis ? 'min(18rem, calc(100vw - 1.5rem))' : '';
       pop.style.padding = hasConnectedAxis ? '0.65rem' : '';
 
       const swatchGrid = document.getElementById('qpColorSwatches');
@@ -4325,9 +4426,103 @@ import { closeARViewer, initARViewerControls, openARViewer } from './ar-viewer.j
       document.getElementById('btnCloseQuickPopover')?.addEventListener('click', () => document.getElementById('quickPiecePopover').classList.add('hidden'));
       document.getElementById('btnRotateConnectedConnector')?.addEventListener('click', (e) => {
         const connector = state.selectedInstance;
-        if (!rotateConnectorAroundConnectedAxis(connector, e.shiftKey ? -Math.PI / 4 : Math.PI / 4)) return;
+        const increment = e.shiftKey ? -Math.PI / 4 : Math.PI / 4;
+        if (!rotateConnectorAroundConnectedAxis(connector, increment)) return;
+        updateQuickJointRotationDisplay(quickJointRotationDisplayAngle + increment);
         showToast('Conector girado sobre el eje; la unión se mantuvo.', 'success');
       });
+      const axisOffsetSlider = document.getElementById('qpAxisOffsetSlider');
+      axisOffsetSlider?.addEventListener('input', event => {
+        const connector = state.selectedInstance;
+        const offset = Number(event.currentTarget.value);
+        if (!moveConnectedConnectorAlongAxis(connector, offset)) {
+          const edit = quickJointAxisSliderState;
+          if (edit && connector?.uid === edit.connectorUid) event.currentTarget.value = String(edit.currentOffset);
+          return;
+        }
+        const displayValue = Number(offset.toFixed(1));
+        const output = document.getElementById('qpAxisOffsetValue');
+        if (output) output.textContent = `${displayValue > 0 ? '+' : ''}${displayValue} mm`;
+      });
+      axisOffsetSlider?.addEventListener('change', () => {
+        const edit = quickJointAxisSliderState;
+        if (!edit || Math.abs(edit.currentOffset - edit.committedOffset) < 0.001) return;
+        edit.committedOffset = edit.currentOffset;
+        pushHistorySnapshot();
+        scheduleAutoSave();
+      });
+
+      const jointRotationDial = document.getElementById('qpJointRotationDial');
+      jointRotationDial?.addEventListener('pointerdown', event => {
+        const connector = state.selectedInstance;
+        const connection = getConnectorAxisConnection(connector);
+        if (!connection || isInstanceLocked(connector) || isInstanceLocked(connection.axis)) return;
+        event.preventDefault();
+        const rect = jointRotationDial.getBoundingClientRect();
+        const centerX = rect.left + rect.width / 2;
+        const centerY = rect.top + rect.height / 2;
+        quickJointRotationDragState = {
+          pointerId: event.pointerId,
+          connector,
+          lastPointerAngle: Math.atan2(event.clientY - centerY, event.clientX - centerX),
+          accumulatedAngle: 0,
+          appliedAngle: 0,
+          didRotate: false
+        };
+        jointRotationDial.setPointerCapture(event.pointerId);
+      });
+      jointRotationDial?.addEventListener('pointermove', event => {
+        const drag = quickJointRotationDragState;
+        if (!drag || drag.pointerId !== event.pointerId) return;
+        const rect = jointRotationDial.getBoundingClientRect();
+        const centerX = rect.left + rect.width / 2;
+        const centerY = rect.top + rect.height / 2;
+        const dx = event.clientX - centerX;
+        const dy = event.clientY - centerY;
+        const pointerAngle = Math.atan2(dy, dx);
+        let deltaAngle = pointerAngle - drag.lastPointerAngle;
+        if (deltaAngle > Math.PI) deltaAngle -= Math.PI * 2;
+        else if (deltaAngle < -Math.PI) deltaAngle += Math.PI * 2;
+        drag.lastPointerAngle = pointerAngle;
+        drag.accumulatedAngle += deltaAngle;
+
+        const fineAdjustment = Math.hypot(dx, dy) >= rect.width * 0.34;
+        const step = fineAdjustment ? Math.PI / 180 : Math.PI / 8;
+        const targetAngle = Math.round(drag.accumulatedAngle / step) * step;
+        const rotationDelta = targetAngle - drag.appliedAngle;
+        const mode = fineAdjustment ? 'Ajuste fino · 1°' : 'Ajuste grueso · 22.5°';
+        if (Math.abs(rotationDelta) < 0.0001) {
+          updateQuickJointRotationDisplay(quickJointRotationDisplayAngle, mode);
+          return;
+        }
+        if (!rotateConnectorAroundConnectedAxis(drag.connector, rotationDelta, false)) return;
+        drag.appliedAngle = targetAngle;
+        drag.didRotate = true;
+        updateQuickJointRotationDisplay(quickJointRotationDisplayAngle + rotationDelta, mode);
+      });
+      const finishJointRotationDrag = event => {
+        const drag = quickJointRotationDragState;
+        if (!drag || (event && drag.pointerId !== event.pointerId)) return;
+        quickJointRotationDragState = null;
+        if (!drag.didRotate) return;
+        pushHistorySnapshot();
+        scheduleAutoSave();
+      };
+      jointRotationDial?.addEventListener('pointerup', finishJointRotationDrag);
+      jointRotationDial?.addEventListener('pointercancel', finishJointRotationDrag);
+      jointRotationDial?.addEventListener('keydown', event => {
+        const increments = { ArrowUp: 1, ArrowRight: 1, ArrowDown: -1, ArrowLeft: -1 };
+        if (!Object.hasOwn(increments, event.key)) return;
+        event.preventDefault();
+        const connector = state.selectedInstance;
+        const connection = getConnectorAxisConnection(connector);
+        if (!connection) return;
+        const step = event.shiftKey ? Math.PI / 8 : Math.PI / 180;
+        const delta = increments[event.key] * step;
+        if (!rotateConnectorAroundConnectedAxis(connector, delta)) return;
+        updateQuickJointRotationDisplay(quickJointRotationDisplayAngle + delta);
+      });
+
       document.querySelectorAll('[data-qp-rot]').forEach(btn => {
         btn.addEventListener('click', (e) => {
           rotateSelectionAroundCenter(btn.dataset.qpRot, e.shiftKey ? -Math.PI / 4 : Math.PI / 4);
