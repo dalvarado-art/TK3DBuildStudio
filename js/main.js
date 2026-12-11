@@ -2548,7 +2548,7 @@ import { closeARViewer, initARViewerControls, openARViewer } from './ar-viewer.j
     const quickJointRotationNdc = new THREE.Vector2();
 
     function getConnectorAxisConnection(connector) {
-      if (state.partsCatalog.find(item => item.id === connector?.partId)?.category !== 'Conectores') return null;
+      if (!connector?.mesh || !connector.mesh.visible) return null;
       const connectorPorts = getInstanceWorldPorts(connector);
       for (const axis of state.sceneInstances) {
         if (axis === connector || !axis.mesh?.visible || state.partsCatalog.find(item => item.id === axis.partId)?.category !== 'Ejes') continue;
