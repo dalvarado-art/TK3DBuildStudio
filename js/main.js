@@ -1228,8 +1228,9 @@ import { createKnexSnapSystem } from './knex-snap.js';
       return portsA.some(pa => portsB.some(pb => arePortsConnected(pa, pb)));
     }
 
-    function getConnectedAssemblyMembers(seed, initiallySelected = []) {
-      const instances = state.sceneInstances.filter(inst => inst.mesh?.visible);
+    function getConnectedAssemblyMembers(seed, initiallySelected = [], excludedInstances = []) {
+      const excluded = new Set(excludedInstances);
+      const instances = state.sceneInstances.filter(inst => inst.mesh?.visible && !excluded.has(inst));
       const memberSet = new Set(initiallySelected.filter(inst => instances.includes(inst)));
       if (instances.includes(seed)) memberSet.add(seed);
       const portsByInstance = new Map(instances.map(inst => [inst, getInstanceWorldPorts(inst)]));
@@ -2474,14 +2475,22 @@ import { createKnexSnapSystem } from './knex-snap.js';
           connection.connectorPort.index !== edit.connectorPortIndex ||
           connection.axisPort.index !== edit.axisPortIndex) return false;
 
-      const previousPosition = connector.mesh.position.clone();
-      connector.mesh.position.copy(edit.basePosition).addScaledVector(edit.axisDirection, offset);
-      connector.mesh.updateMatrixWorld(true);
+      const assembly = getConnectedAssemblyMembers(connector, [connector], [axis]);
+      if (assembly.some(instance => isInstanceLocked(instance))) return false;
+      const targetPosition = edit.basePosition.clone().addScaledVector(edit.axisDirection, offset);
+      const delta = targetPosition.sub(connector.mesh.position);
+      const previousPositions = assembly.map(instance => instance.mesh.position.clone());
+      assembly.forEach(instance => {
+        instance.mesh.position.add(delta);
+        instance.mesh.updateMatrixWorld(true);
+      });
       const connectorPort = getInstanceWorldPorts(connector).find(port => port.index === edit.connectorPortIndex);
       const axisPort = getInstanceWorldPorts(axis).find(port => port.index === edit.axisPortIndex);
       if (!connectorPort || !axisPort || !arePortsConnected(connectorPort, axisPort)) {
-        connector.mesh.position.copy(previousPosition);
-        connector.mesh.updateMatrixWorld(true);
+        assembly.forEach((instance, index) => {
+          instance.mesh.position.copy(previousPositions[index]);
+          instance.mesh.updateMatrixWorld(true);
+        });
         return false;
       }
 
