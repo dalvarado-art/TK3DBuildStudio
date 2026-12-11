@@ -91,6 +91,7 @@ export const PRELOADED_PARTS = [
         colorHex: '#00A651',
         scale: 1,
         isPreloaded: true,
+        allowsForceFit: false,
         autoDetectedPorts: true,
         stlUrl: 'modelos/eje-verde.stl',
         ports: []
