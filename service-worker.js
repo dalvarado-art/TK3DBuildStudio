@@ -1,9 +1,8 @@
-const CACHE_NAME = 'knex-studio-shell-v42';
+const CACHE_NAME = 'knex-studio-shell-v45';
 const APP_SHELL = [
   './',
   './index.html',
   './manifest.webmanifest',
-  './img/app-icon.svg',
   './img/IsotipoTK-app.png',
   './img/IsotipoTK-app-192.png',
   './img/IsotipoTK-color.png',
@@ -20,6 +19,8 @@ const APP_SHELL = [
   './styles/fonts/pxiByp8kv8JHgFVrLGT9Z1xlFQ.woff2',
   './styles/fonts/pxiEyp8kv8JHgFVrJJfecg.woff2',
   './js/main.js',
+  './js/manual-builder.js',
+  './js/knex-snap.js',
   './js/mobile-pwa.js',
   './js/ar-viewer.js',
   './js/state.js',

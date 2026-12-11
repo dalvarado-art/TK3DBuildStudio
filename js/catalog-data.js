@@ -437,7 +437,7 @@ export const PRELOADED_PARTS = [
         materialOptions: { roughness: 0.96, metalness: 0 },
         scale: 1,
         isPreloaded: true,
-        stlUrl: 'modelos/caucho-pequeño.stl',
+        stlUrl: 'modelos/caucho-pequeno.stl',
         ports: [
           { type: 'hole', pos: [0, 0, 0], dir: [0, 0, 1] },
           { type: 'slot', pos: [0, 0, 0], dir: [0, 0, 1] }
