@@ -1,10 +1,11 @@
-const CACHE_NAME = 'knex-studio-shell-v18';
+const CACHE_NAME = 'knex-studio-shell-v19';
 const APP_SHELL = [
   './',
   './index.html',
   './manifest.webmanifest',
   './img/app-icon.svg',
   './img/IsotipoTK-app.png',
+  './img/IsotipoTK-app-192.png',
   './img/IsotipoTK-color.png',
   './img/logo-modo-claro.svg',
   './img/logo-modo-oscuro.svg',
