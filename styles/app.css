@@ -198,6 +198,15 @@
       align-items: flex-end;
     }
 
+    /* Keep AR dialogs above editor overlays even if Tailwind omits arbitrary z-index utilities. */
+    #arViewerModal {
+      z-index: 1000;
+    }
+
+    #cameraOverlayModal {
+      z-index: 1100;
+    }
+
     body.ar-viewer-expanded {
       background: var(--ar-viewer-bg) !important;
     }
