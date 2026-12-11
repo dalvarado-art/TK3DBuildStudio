@@ -294,7 +294,7 @@ import { closeARViewer, initARViewerControls, openARViewer } from './ar-viewer.j
         const minY = Math.min(...gridCorners.map(corner => corner.y));
         const maxY = Math.max(...gridCorners.map(corner => corner.y));
         const aspect = viewport.clientWidth / Math.max(viewport.clientHeight, 1);
-        const margin = 0.84;
+        const margin = 0.96;
         activeCamera.zoom = Math.min(
           (frustumSize * aspect * margin) / (maxX - minX),
           (frustumSize * margin) / (maxY - minY)
@@ -355,13 +355,17 @@ import { closeARViewer, initARViewerControls, openARViewer } from './ar-viewer.j
         const posA = dirA.clone().multiplyScalar(half - inset);
         const posB = dirB.clone().multiplyScalar(half - inset);
         const forceFitGrooveInset = Math.min(7.5, half * 0.3);
+        const forceFitHalfLength = Math.max(2, half - forceFitGrooveInset);
+        const forceFitUpperInset = Math.min(4, half * 0.18);
         return [
           { type: 'slot', pos: posA.toArray(), dir: dirA.toArray() },
           { type: 'slot', pos: posB.toArray(), dir: dirB.toArray() },
           {
             type: 'clip', pos: [0, 0, 0], dir: [0, 1, 0], axisDir: dirA.toArray(),
             halfLength: Math.max(2, half - 4),
-            forceFitHalfLength: Math.max(2, half - forceFitGrooveInset)
+            forceFitHalfLength,
+            forceFitMinOffset: -forceFitHalfLength,
+            forceFitMaxOffset: Math.max(1, forceFitHalfLength - forceFitUpperInset)
           }
         ];
       }
@@ -1627,6 +1631,8 @@ import { closeARViewer, initARViewerControls, openARViewer } from './ar-viewer.j
           out.worldAxisDir = localAxisDir.transformDirection(inst.mesh.matrixWorld).normalize();
           out.halfLength = p.halfLength || 18;
           out.forceFitHalfLength = p.forceFitHalfLength || out.halfLength;
+          out.forceFitMinOffset = p.forceFitMinOffset ?? -out.forceFitHalfLength;
+          out.forceFitMaxOffset = p.forceFitMaxOffset ?? out.forceFitHalfLength;
         }
         return out;
       });
@@ -1650,9 +1656,10 @@ import { closeARViewer, initARViewerControls, openARViewer } from './ar-viewer.j
         // A presión: se fija el puerto elegido sobre el eje y se permite deslizarlo longitudinalmente.
         if (Math.abs(axisDirection.dot(connectorSlot.worldDir)) > 0.4) return false;
         const betweenPorts = connectorSlot.worldPos.clone().sub(rod.worldPos);
-        const axialDistance = Math.abs(betweenPorts.dot(axisDirection));
+        const axialOffset = betweenPorts.dot(axisDirection);
+        const axialDistance = Math.abs(axialOffset);
         const radialDistance = Math.sqrt(Math.max(0, betweenPorts.lengthSq() - axialDistance * axialDistance));
-        return radialDistance <= maxDistance && axialDistance <= (rod.forceFitHalfLength || rod.halfLength || 18);
+        return radialDistance <= maxDistance && axialOffset >= rod.forceFitMinOffset && axialOffset <= rod.forceFitMaxOffset;
       }
       const hole = pa.type === 'hole' ? pa : pb;
       if (Math.abs(axisDirection.dot(hole.worldDir)) < 0.85) return false;
@@ -1890,7 +1897,7 @@ import { closeARViewer, initARViewerControls, openARViewer } from './ar-viewer.j
               const axialOffset = fromAxis.dot(axisDir);
               const closestOnAxis = axisPort.worldPos.clone().addScaledVector(axisDir, axialOffset);
               const radialDistance = connectorSlot.worldPos.distanceTo(closestOnAxis);
-              if (radialDistance < 11.5 && Math.abs(axialOffset) <= (axisPort.forceFitHalfLength || axisPort.halfLength || 18)) {
+              if (radialDistance < 11.5 && axialOffset >= axisPort.forceFitMinOffset && axialOffset <= axisPort.forceFitMaxOffset) {
                 const translation = mp.type === 'slot'
                   ? closestOnAxis.clone().sub(connectorSlot.worldPos)
                   : connectorSlot.worldPos.clone().sub(closestOnAxis);
@@ -2779,14 +2786,18 @@ import { closeARViewer, initARViewerControls, openARViewer } from './ar-viewer.j
       const value = document.getElementById('qpAxisOffsetValue');
       if (!slider || !connection) return;
       const axisDirection = (connection.axisPort.worldAxisDir || connection.axisPort.worldDir).clone().normalize();
-      const halfLength = connection.connectorPort.type === 'slot'
-        ? connection.axisPort.forceFitHalfLength || connection.axisPort.halfLength || 18
-        : connection.axisPort.halfLength || 18;
+      const halfLength = connection.axisPort.halfLength || 18;
       const axialPosition = connection.connectorPort.worldPos.clone()
         .sub(connection.axisPort.worldPos)
         .dot(axisDirection);
-      const minOffset = Math.min(0, -halfLength - axialPosition);
-      const maxOffset = Math.max(0, halfLength - axialPosition);
+      const minAxialPosition = connection.connectorPort.type === 'slot'
+        ? connection.axisPort.forceFitMinOffset ?? -(connection.axisPort.forceFitHalfLength || halfLength)
+        : -halfLength;
+      const maxAxialPosition = connection.connectorPort.type === 'slot'
+        ? connection.axisPort.forceFitMaxOffset ?? (connection.axisPort.forceFitHalfLength || halfLength)
+        : halfLength;
+      const minOffset = Math.min(0, minAxialPosition - axialPosition);
+      const maxOffset = Math.max(0, maxAxialPosition - axialPosition);
       const locked = isInstanceLocked(connector) || isInstanceLocked(connection.axis);
       const boundaryLabel = connection.connectorPort.type === 'slot' ? 'Fin del surco' : 'Extremo del eje';
       const minLabel = document.getElementById('qpAxisOffsetMinLabel');
@@ -5354,7 +5365,7 @@ import { closeARViewer, initARViewerControls, openARViewer } from './ar-viewer.j
           maxTowardCamera = Math.max(maxTowardCamera, offset.dot(dir));
         });
         const aspect = viewport.clientWidth / Math.max(viewport.clientHeight, 1);
-        const margin = 0.84;
+        const margin = 0.96;
         activeCamera.zoom = THREE.MathUtils.clamp(Math.min(
           (frustumSize * aspect * margin) / Math.max(maxX - minX, 1),
           (frustumSize * margin) / Math.max(maxY - minY, 1)
