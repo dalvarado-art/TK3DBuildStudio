@@ -678,15 +678,7 @@
               <span class="text-[10px] font-semibold uppercase tracking-wider text-cad-muted">Rotar sobre el eje</span>
               <output id="qpJointRotationValue" class="text-[10px] font-mono font-semibold text-cad-text">0°</output>
             </div>
-            <div id="qpJointRotationDial" class="relative mx-auto h-[4.5rem] w-[4.5rem] touch-none rounded-full border-2 border-cad-border bg-cad-bg cursor-crosshair select-none" role="slider" tabindex="0" aria-label="Rotar conector alrededor del eje" aria-valuemin="-360" aria-valuemax="360" aria-valuenow="0" title="Arrastra desde el centro para girar en pasos de 22.5°. Cerca del borde, gira de 1° en 1°.">
-              <svg class="absolute inset-0 h-full w-full pointer-events-none" viewBox="0 0 72 72" aria-hidden="true">
-                <circle cx="36" cy="36" r="28" fill="none" stroke="currentColor" stroke-width="1" opacity="0.35" />
-                <line id="qpJointRotationPointer" x1="36" y1="36" x2="36" y2="9" stroke="#567DF6" stroke-width="3" stroke-linecap="round" />
-                <circle cx="36" cy="36" r="3" fill="#567DF6" />
-              </svg>
-              <span id="qpJointRotationDialText" class="absolute inset-0 flex items-center justify-center text-[10px] font-mono font-bold text-cad-text pointer-events-none">0°</span>
-            </div>
-            <p id="qpJointRotationMode" class="text-center text-[9px] text-cad-muted">Centro: 22.5° · borde: 1°</p>
+            <p id="qpJointRotationMode" class="text-center text-[9px] text-cad-muted">Arrastra el aro del modelo: interior 22.5° · exterior 1°.</p>
           </div>
 
           <button id="btnRotateConnectedConnector" class="w-full py-1.5 rounded-lg bg-[#567DF6] hover:bg-[#466ee8] text-white font-semibold text-xs transition cursor-pointer" title="Clic: +45° · Shift + clic: −45°">Girar ±45°</button>
