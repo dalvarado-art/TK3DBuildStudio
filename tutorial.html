@@ -150,11 +150,10 @@
   </main>
 
   <script type="module">
-    import { initI18n } from './js/i18n.js?v=20';
+    import { initI18n } from './js/i18n.js?v=21';
     initI18n();
     document.getElementById('closeTutorial')?.addEventListener('click', () => {
-      if (window.opener) window.close();
-      else window.location.href = './';
+      window.location.replace(new URL('./', window.location.href).href);
     });
   </script>
 </body>
