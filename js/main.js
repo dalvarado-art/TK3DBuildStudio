@@ -50,6 +50,7 @@ import { createKnexSnapSystem } from './knex-snap.js';
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.domElement.style.touchAction = 'none';
     viewport.appendChild(renderer.domElement);
     renderer.domElement.addEventListener('webglcontextlost', (event) => {
       event.preventDefault();
@@ -1591,6 +1592,12 @@ import { createKnexSnapSystem } from './knex-snap.js';
       startX: 0,
       startY: 0
     };
+    const TOUCH_TAP_THRESHOLD_PX = 10;
+    const touchNavState = {
+      activePointers: new Set(),
+      hadMultiTouch: false,
+      tapCandidate: null
+    };
     let rightClickDownPos = null;
 
     function getPointerNDC(clientX, clientY) {
@@ -2360,7 +2367,7 @@ import { createKnexSnapSystem } from './knex-snap.js';
     workspaceContext?.addEventListener('contextmenu', (e) => e.preventDefault(), true);
 
     // Cierra el rectángulo de selección y el arrastre si el navegador los interrumpe
-    function cancelPointerActions() {
+    function cancelPointerActions(event) {
       const wasMoved = dragState.isDragging && dragState.moved;
       if (flexEditor.draggingIndex >= 0) finishFlexibleEndpointDrag();
       if (dragState.isDragging) orbitControls.enabled = true;
@@ -2374,6 +2381,15 @@ import { createKnexSnapSystem } from './knex-snap.js';
       document.getElementById('marqueeSelectionBox')?.classList.add('hidden');
       snapIndicatorRing.visible = false;
       snapConnectorLine.visible = false;
+      if (event?.type === 'pointercancel' && event.pointerType === 'touch') {
+        touchNavState.activePointers.delete(event.pointerId);
+        if (touchNavState.tapCandidate?.pointerId === event.pointerId) touchNavState.tapCandidate = null;
+        if (touchNavState.activePointers.size === 0) touchNavState.hadMultiTouch = false;
+      } else if (event?.type === 'blur') {
+        touchNavState.activePointers.clear();
+        touchNavState.hadMultiTouch = false;
+        touchNavState.tapCandidate = null;
+      }
       if (wasMoved) {
         pushHistorySnapshot();
         scheduleAutoSave();
@@ -2382,8 +2398,22 @@ import { createKnexSnapSystem } from './knex-snap.js';
     window.addEventListener('pointercancel', cancelPointerActions);
     window.addEventListener('blur', cancelPointerActions);
 
+    // Registra gestos multitáctiles antes de OrbitControls para ceder el control al zoom/paneo de 2 dedos
+    renderer.domElement.addEventListener('pointerdown', (e) => {
+      if (e.pointerType !== 'touch') return;
+      touchNavState.activePointers.add(e.pointerId);
+      if (touchNavState.activePointers.size > 1) {
+        touchNavState.hadMultiTouch = true;
+        touchNavState.tapCandidate = null;
+        cancelPointerActions();
+        orbitControls.enabled = true;
+      }
+    }, true);
+
     renderer.domElement.addEventListener('pointerdown', (e) => {
       state.altModifierPressed = e.altKey;
+      const isTouch = e.pointerType === 'touch';
+      if (isTouch && (touchNavState.activePointers.size > 1 || touchNavState.hadMultiTouch)) return;
       if (e.button === 2) {
         if (joinMode.active) {
           e.preventDefault();
@@ -2475,6 +2505,18 @@ import { createKnexSnapSystem } from './knex-snap.js';
       state.inspectorOpen = false;
       const hitInst = pickInstanceAt(e.clientX, e.clientY);
       if (hitInst) {
+        // En pantallas táctiles, si no se va a arrastrar una pieza desbloqueada, diferir la selección
+        // hasta el toque limpio (pointerup) para no seleccionar mientras se orbita con el dedo.
+        if (isTouch && (state.transformMode !== 'drag' || isInstanceLocked(hitInst))) {
+          touchNavState.tapCandidate = {
+            pointerId: e.pointerId,
+            startX: e.clientX,
+            startY: e.clientY,
+            hitInst,
+            moved: false
+          };
+          return;
+        }
         selectInstance(hitInst, e.shiftKey);
         if (state.transformMode === 'drag' && !isInstanceLocked(hitInst)) {
           dragState.isDragging = true;
@@ -2507,6 +2549,17 @@ import { createKnexSnapSystem } from './knex-snap.js';
           }
         }
       } else {
+        if (isTouch) {
+          // En tablet/táctil, arrastrar sobre el fondo solo debe orbitar (sin caja de selección ni deselección inmediata).
+          touchNavState.tapCandidate = {
+            pointerId: e.pointerId,
+            startX: e.clientX,
+            startY: e.clientY,
+            hitInst: null,
+            moved: false
+          };
+          return;
+        }
         if (!e.shiftKey) selectInstance(null);
         marqueeState.active = true;
         marqueeState.startX = e.clientX;
@@ -2524,6 +2577,11 @@ import { createKnexSnapSystem } from './knex-snap.js';
 
     window.addEventListener('pointermove', (e) => {
       state.altModifierPressed = e.altKey;
+      if (e.pointerType === 'touch' && touchNavState.tapCandidate?.pointerId === e.pointerId) {
+        if (Math.hypot(e.clientX - touchNavState.tapCandidate.startX, e.clientY - touchNavState.tapCandidate.startY) > TOUCH_TAP_THRESHOLD_PX) {
+          touchNavState.tapCandidate.moved = true;
+        }
+      }
       if (joinMode.active) {
         const rect = renderer.domElement.getBoundingClientRect();
         if (joinMode.awaitingPort && e.clientX >= rect.left && e.clientX <= rect.right && e.clientY >= rect.top && e.clientY <= rect.bottom) {
@@ -2534,7 +2592,7 @@ import { createKnexSnapSystem } from './knex-snap.js';
         }
       }
       // Si el botón ya no está presionado, se perdió el "soltar": terminar la acción
-      if ((marqueeState.active || dragState.isDragging || flexEditor.draggingIndex >= 0) && !(e.buttons & 1)) {
+      if ((marqueeState.active || dragState.isDragging || flexEditor.draggingIndex >= 0) && e.pointerType !== 'touch' && !(e.buttons & 1)) {
         cancelPointerActions();
         return;
       }
@@ -2612,6 +2670,20 @@ import { createKnexSnapSystem } from './knex-snap.js';
     });
 
     window.addEventListener('pointerup', (e) => {
+      if (e.pointerType === 'touch') {
+        touchNavState.activePointers.delete(e.pointerId);
+        const candidate = touchNavState.tapCandidate;
+        if (candidate && candidate.pointerId === e.pointerId) {
+          touchNavState.tapCandidate = null;
+          const moved = candidate.moved ||
+            Math.hypot(e.clientX - candidate.startX, e.clientY - candidate.startY) > TOUCH_TAP_THRESHOLD_PX;
+          if (!moved && !touchNavState.hadMultiTouch && !faceAlignState.active && !joinMode.active &&
+              !state.portEditor.active && state.transformMode !== 'orbit') {
+            selectInstance(candidate.hitInst, false);
+          }
+        }
+        if (touchNavState.activePointers.size === 0) touchNavState.hadMultiTouch = false;
+      }
       if (flexEditor.draggingIndex >= 0) {
         finishFlexibleEndpointDrag();
         return;
