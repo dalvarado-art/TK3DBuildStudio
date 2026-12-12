@@ -28,6 +28,59 @@ let universalARArgs = null;
 let fallbackRequested = false;
 let cameraOverlay = null;
 
+async function requestDeviceOrientationPermission() {
+  const OrientationEvent = window.DeviceOrientationEvent;
+  if (!OrientationEvent) return false;
+  if (typeof OrientationEvent.requestPermission !== 'function') return true;
+  try {
+    return (await OrientationEvent.requestPermission()) === 'granted';
+  } catch (error) {
+    console.warn('No se pudo solicitar permiso para el movimiento del dispositivo:', error);
+    return false;
+  }
+}
+
+function attachDeviceOrientation(statusElement) {
+  const baseline = new THREE.Quaternion();
+  const current = new THREE.Quaternion();
+  const target = new THREE.Quaternion();
+  const euler = new THREE.Euler();
+  let calibrated = false;
+
+  const handleOrientation = event => {
+    if (event.beta == null || event.gamma == null) return;
+    const alpha = event.alpha ?? 0;
+    euler.set(
+      THREE.MathUtils.degToRad(event.beta),
+      THREE.MathUtils.degToRad(alpha),
+      -THREE.MathUtils.degToRad(event.gamma),
+      'YXZ'
+    );
+    current.setFromEuler(euler);
+    if (!calibrated) {
+      baseline.copy(current);
+      calibrated = true;
+      target.identity();
+      if (statusElement) {
+        statusElement.textContent = 'Movimiento activado: inclina o gira el teléfono para interactuar con el armado.';
+      }
+      return;
+    }
+    target.copy(baseline).invert().multiply(current);
+  };
+
+  window.addEventListener('deviceorientation', handleOrientation, true);
+  return {
+    target,
+    handler: handleOrientation,
+    reset() {
+      if (!calibrated) return;
+      baseline.copy(current);
+      target.identity();
+    }
+  };
+}
+
 function cloneRenderable(source) {
   if (source.name === 'partEdges' || source.isLine || source.isLineSegments || source.isPoints) return null;
   const clone = source.isMesh
@@ -53,6 +106,9 @@ function stopCameraOverlay() {
   if (!cameraOverlay) return;
   cancelAnimationFrame(cameraOverlay.frameId);
   window.removeEventListener('resize', cameraOverlay.resize);
+  if (cameraOverlay.orientationHandler) {
+    window.removeEventListener('deviceorientation', cameraOverlay.orientationHandler, true);
+  }
   cameraOverlay.controls.dispose();
   cameraOverlay.stream.getTracks().forEach(track => track.stop());
   const video = document.getElementById('cameraOverlayVideo');
@@ -76,6 +132,7 @@ async function startCameraOverlay({ sceneInstances, activeCamera, modelName, sho
 
   const button = document.getElementById('btnStartCameraOverlay');
   if (button) button.disabled = true;
+  const orientationAllowed = await requestDeviceOrientationPermission();
   let stream;
   let renderer;
   let controls;
@@ -88,6 +145,7 @@ async function startCameraOverlay({ sceneInstances, activeCamera, modelName, sho
     const video = document.getElementById('cameraOverlayVideo');
     const canvas = document.getElementById('cameraOverlayCanvas');
     const modal = document.getElementById('cameraOverlayModal');
+    const status = document.getElementById('cameraOverlayStatus');
     video.srcObject = stream;
     await video.play();
 
@@ -143,13 +201,33 @@ async function startCameraOverlay({ sceneInstances, activeCamera, modelName, sho
     };
     modal.classList.remove('hidden');
     closeARViewer();
+    const orientation = orientationAllowed
+      ? attachDeviceOrientation(status)
+      : null;
+    if (status) {
+      status.textContent = orientation
+        ? 'Movimiento listo: inclina o gira el teléfono para interactuar con el armado.'
+        : 'Movimiento no disponible en este navegador. Usa los gestos táctiles para interactuar.';
+    }
     const frame = () => {
       if (!cameraOverlay) return;
       cameraOverlay.frameId = requestAnimationFrame(frame);
       controls.update();
+      if (orientation) modelRoot.quaternion.slerp(orientation.target, 0.16);
       renderer.render(overlayScene, camera);
     };
-    cameraOverlay = { stream, renderer, controls, resize, frameId: 0, scene: overlayScene, modelName, clonedMaterials };
+    cameraOverlay = {
+      stream,
+      renderer,
+      controls,
+      resize,
+      frameId: 0,
+      scene: overlayScene,
+      modelName,
+      clonedMaterials,
+      orientationHandler: orientation?.handler || null,
+      resetOrientation: orientation?.reset || null
+    };
     resize();
     window.addEventListener('resize', resize);
     frame();
@@ -361,6 +439,9 @@ export function initARViewerControls() {
     void startCameraOverlay(universalARArgs);
   });
   document.getElementById('btnCloseCameraOverlay')?.addEventListener('click', stopCameraOverlay);
+  document.getElementById('btnResetCameraOverlayMotion')?.addEventListener('click', () => {
+    cameraOverlay?.resetOrientation?.();
+  });
   document.getElementById('btnTakeCameraOverlayPhoto')?.addEventListener('click', () => {
     void takeCameraOverlayPhoto(universalARArgs?.showToast);
   });
