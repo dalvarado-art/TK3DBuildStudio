@@ -335,47 +335,6 @@ import { createKnexSnapSystem } from './knex-snap.js';
       alert('Para ver los modelos STL, abre el proyecto con Live Server o GitHub Pages (no con doble clic).');
     }
 
-    function autoDetectPortsFromGeometry(geom, part) {
-      geom.computeBoundingBox();
-      const bb = geom.boundingBox;
-      const size = new THREE.Vector3();
-      bb.getSize(size);
-      const center = new THREE.Vector3();
-      bb.getCenter(center);
-
-      if (part.category === 'Ejes') {
-        const axes = [
-          { axis: 'x', len: size.x, min: bb.min.x, max: bb.max.x },
-          { axis: 'y', len: size.y, min: bb.min.y, max: bb.max.y },
-          { axis: 'z', len: size.z, min: bb.min.z, max: bb.max.z }
-        ].sort((a, b) => b.len - a.len);
-        const main = axes[0];
-        const half = main.len / 2;
-        const inset = Math.min(3.1, half * 0.45);
-        const dirA = new THREE.Vector3(); dirA[main.axis] = 1;
-        const dirB = new THREE.Vector3(); dirB[main.axis] = -1;
-        const posA = dirA.clone().multiplyScalar(half - inset);
-        const posB = dirB.clone().multiplyScalar(half - inset);
-        const forceFitGrooveInset = Math.min(7.5, half * 0.3);
-        const forceFitHalfLength = Math.max(2, half - forceFitGrooveInset);
-        const forceFitUpperInset = Math.min(4, half * 0.18);
-        return [
-          { type: 'slot', pos: posA.toArray(), dir: dirA.toArray() },
-          { type: 'slot', pos: posB.toArray(), dir: dirB.toArray() },
-          {
-            type: 'clip', pos: [0, 0, 0], dir: [0, 1, 0], axisDir: dirA.toArray(),
-            halfLength: Math.max(2, half - 4),
-            forceFitHalfLength,
-            forceFitMinOffset: -forceFitHalfLength,
-            forceFitMaxOffset: Math.max(1, forceFitHalfLength - forceFitUpperInset)
-          }
-        ];
-      }
-      return [
-        { type: 'hole', pos: [0, 0, 0], dir: [0, 1, 0] }
-      ];
-    }
-
     async function getPartGeometry(part) {
       if (state.geometryCache.has(part.id)) {
         return state.geometryCache.get(part.id);
@@ -709,87 +668,6 @@ import { createKnexSnapSystem } from './knex-snap.js';
         setStatus(`Añadido: ${part.name}`);
       }
       return inst;
-    }
-
-    function ensureFlexibleHandles() {
-      if (flexEditor.handlesGroup) return;
-      flexEditor.handlesGroup = new THREE.Group();
-      flexEditor.handles = [0].map(index => {
-        const handle = new THREE.Mesh(
-          new THREE.SphereGeometry(2.8, 18, 14),
-          new THREE.MeshBasicMaterial({ color: 0x00FF00, depthTest: false })
-        );
-        handle.renderOrder = 1000;
-        handle.userData.flexBendIndex = index;
-        flexEditor.handlesGroup.add(handle);
-        return handle;
-      });
-      scene.add(flexEditor.handlesGroup);
-    }
-
-    function updateFlexibleHandles(inst) {
-      if (!flexEditor.active || flexEditor.instance !== inst || !flexEditor.handlesGroup) return;
-      inst.mesh.updateMatrixWorld(true);
-      const points = createFlexibleCurveInfo(inst).controlPoints;
-      points.forEach((point, index) => {
-        flexEditor.handles[index].position.copy(inst.mesh.localToWorld(point));
-      });
-    }
-
-    function closeFlexibleEditor() {
-      if (!flexEditor.active) return;
-      flexEditor.active = false;
-      flexEditor.instance = null;
-      if (flexEditor.handlesGroup) flexEditor.handlesGroup.visible = false;
-      orbitControls.enabled = true;
-      const button = document.getElementById('btnEditFlexibleRod');
-      if (button) button.textContent = 'Editar curvatura';
-      const quickButton = document.getElementById('btnQpEditFlexibleRod');
-      if (quickButton) quickButton.textContent = 'Editar curvatura';
-    }
-
-    function toggleFlexibleEditor() {
-      if (flexEditor.active) {
-        closeFlexibleEditor();
-        return;
-      }
-      const inst = state.selectedInstance;
-      if (!inst?.isFlexible) return;
-      ensureFlexibleHandles();
-      flexEditor.active = true;
-      flexEditor.instance = inst;
-      flexEditor.handlesGroup.visible = true;
-      updateFlexibleHandles(inst);
-      document.getElementById('btnEditFlexibleRod').textContent = 'Ocultar controles';
-      const quickButton = document.getElementById('btnQpEditFlexibleRod');
-      if (quickButton) quickButton.textContent = 'Ocultar controles';
-      showToast('Arrastra el punto central para ajustar la curvatura; los extremos permanecen fijos.', 'info');
-    }
-
-    function resetFlexibleRodShape() {
-      const inst = state.selectedInstance;
-      if (!inst?.isFlexible) return;
-      if (flexEditor.active && flexEditor.instance === inst) closeFlexibleEditor();
-      inst.flexBends = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
-      inst.flexCurveBends = [0, 0, 0];
-      // Conservar los acoples, pero eliminar también la curva automática por tensión.
-      inst.flexIgnoreAutoSag = true;
-      const source = inst.flexBaseGeometry.attributes.position;
-      const target = inst.mesh.geometry.attributes.position;
-      if (source.count === target.count) {
-        target.array.set(source.array);
-        target.needsUpdate = true;
-        inst.mesh.geometry.computeVertexNormals();
-        inst.mesh.geometry.computeBoundingBox();
-        inst.mesh.geometry.computeBoundingSphere();
-      }
-      inst.flexEdgesDirty = true;
-      refreshFlexibleInstanceEdges(inst);
-      inst.flexLastEndpoints = getFlexibleEndpoints(inst).map(point => point.clone());
-      inst.flexLastEndpointDirections = getFlexibleEndpointDirections(inst).map(direction => direction.clone());
-      pushHistorySnapshot();
-      scheduleAutoSave();
-      showToast('Curvatura restablecida; se conservaron los acoples.', 'success');
     }
 
     function isInstanceLocked(inst) {
@@ -1222,128 +1100,8 @@ import { createKnexSnapSystem } from './knex-snap.js';
     }
 
     // =========================================================================
-    // 9. MOTOR DE ENCAJE MAGNÉTICO K'NEX (RANURAS, AGUJEROS Y CLIPS)
+    // 9. MOTOR DE ENCAJE MAGNÉTICO K'NEX (VIVE EN ./knex-snap.js)
     // =========================================================================
-    function areInstancesConnected(a, b, portsA = getInstanceWorldPorts(a), portsB = getInstanceWorldPorts(b)) {
-      return portsA.some(pa => portsB.some(pb => arePortsConnected(pa, pb)));
-    }
-
-    function getConnectedAssemblyMembers(seed, initiallySelected = [], excludedInstances = []) {
-      const excluded = new Set(excludedInstances);
-      const instances = state.sceneInstances.filter(inst => inst.mesh?.visible && !excluded.has(inst));
-      const memberSet = new Set(initiallySelected.filter(inst => instances.includes(inst)));
-      if (instances.includes(seed)) memberSet.add(seed);
-      const portsByInstance = new Map(instances.map(inst => [inst, getInstanceWorldPorts(inst)]));
-      const neighbors = new Map(instances.map(inst => [inst, new Set()]));
-
-      for (let i = 0; i < instances.length; i++) {
-        for (let j = i + 1; j < instances.length; j++) {
-          const a = instances[i];
-          const b = instances[j];
-          const hingeLinked = (a.isHinge && a.hingeAttachments?.some(item => item.attachedUid === b.uid)) ||
-            (b.isHinge && b.hingeAttachments?.some(item => item.attachedUid === a.uid));
-          const flexibleAnchorLinked = (a.isFlexible && a.flexAnchors?.some(anchor => anchor?.instanceUid === b.uid)) ||
-            (b.isFlexible && b.flexAnchors?.some(anchor => anchor?.instanceUid === a.uid));
-          if (hingeLinked || flexibleAnchorLinked || areInstancesConnected(a, b, portsByInstance.get(a), portsByInstance.get(b))) {
-            neighbors.get(a).add(b);
-            neighbors.get(b).add(a);
-          }
-        }
-      }
-
-      const queue = Array.from(memberSet);
-      for (let i = 0; i < queue.length; i++) {
-        neighbors.get(queue[i])?.forEach(neighbor => {
-          if (memberSet.has(neighbor)) return;
-          memberSet.add(neighbor);
-          queue.push(neighbor);
-        });
-      }
-      return Array.from(memberSet);
-    }
-
-    function analyzeModelConnections() {
-      const instances = state.sceneInstances.filter(inst => inst.mesh && inst.mesh.visible);
-      const portsByInstance = new Map(instances.map(inst => [inst, getInstanceWorldPorts(inst)]));
-      const connectedPairs = new Set();
-      const connectedCounts = new Map(instances.map(inst => [inst, 0]));
-      const nearByPair = new Map();
-      const pairKey = (a, b) => [a.uid, b.uid].sort().join('|');
-      const pairStates = new Map();
-
-      for (let i = 0; i < instances.length; i++) {
-        for (let j = i + 1; j < instances.length; j++) {
-          const a = instances[i];
-          const b = instances[j];
-          const key = pairKey(a, b);
-          let bestNear = null;
-          let isConnected = false;
-
-          for (const pa of portsByInstance.get(a)) {
-            for (const pb of portsByInstance.get(b)) {
-              const slotPair = pa.type === 'slot' && pb.type === 'slot';
-              const clipHolePair = (pa.type === 'clip' && pb.type === 'hole') || (pa.type === 'hole' && pb.type === 'clip');
-              if (!slotPair && !clipHolePair) continue;
-
-              const distance = pa.worldPos.distanceTo(pb.worldPos);
-              if (distance > 22) continue;
-              const aligned = slotPair
-                ? pa.worldDir.dot(pb.worldDir) <= -0.75
-                : Math.abs((pa.type === 'clip' ? pa.worldAxisDir || pa.worldDir : pb.worldAxisDir || pb.worldDir).dot(pa.type === 'hole' ? pa.worldDir : pb.worldDir)) >= 0.85;
-
-              if (distance <= 2.5 && aligned) {
-                isConnected = true;
-              } else if (!bestNear || distance < bestNear.distance) {
-                bestNear = { a, b, distance, aligned, kind: slotPair ? 'Ranura con ranura' : 'Eje a través de agujero' };
-              }
-            }
-          }
-
-          if (isConnected) {
-            connectedPairs.add(key);
-            connectedCounts.set(a, connectedCounts.get(a) + 1);
-            connectedCounts.set(b, connectedCounts.get(b) + 1);
-            pairStates.set(key, 'connected');
-          } else if (bestNear) {
-            nearByPair.set(key, bestNear);
-            pairStates.set(key, 'near');
-          }
-        }
-      }
-
-      const nearConnections = Array.from(nearByPair.values()).sort((a, b) => a.distance - b.distance);
-      const isolated = instances.filter(inst => connectedCounts.get(inst) === 0 &&
-        !nearConnections.some(pair => pair.a === inst || pair.b === inst));
-
-      const boxes = new Map();
-      instances.forEach(inst => {
-        inst.mesh.updateMatrixWorld(true);
-        boxes.set(inst, new THREE.Box3().setFromObject(inst.mesh));
-      });
-      const possibleInterferences = [];
-      for (let i = 0; i < instances.length; i++) {
-        for (let j = i + 1; j < instances.length; j++) {
-          const a = instances[i];
-          const b = instances[j];
-          if (pairStates.get(pairKey(a, b)) === 'connected') continue;
-          const boxA = boxes.get(a);
-          const boxB = boxes.get(b);
-          if (!boxA.intersectsBox(boxB)) continue;
-          const overlap = boxA.clone().intersect(boxB).getSize(new THREE.Vector3());
-          const overlapVolume = overlap.x * overlap.y * overlap.z;
-          if (Math.min(overlap.x, overlap.y, overlap.z) < 2 || overlapVolume < 80) continue;
-          const sizeA = boxA.getSize(new THREE.Vector3());
-          const sizeB = boxB.getSize(new THREE.Vector3());
-          const volumeA = sizeA.x * sizeA.y * sizeA.z;
-          const volumeB = sizeB.x * sizeB.y * sizeB.z;
-          if (overlapVolume / Math.max(1, Math.min(volumeA, volumeB)) < 0.12) continue;
-          possibleInterferences.push({ a, b, overlapVolume });
-        }
-      }
-
-      return { instances, connectedPairs, nearConnections, isolated, possibleInterferences };
-    }
-
     function escapeModelCheckText(value) {
       return String(value).replace(/[&<>"']/g, char => ({
         '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
@@ -1397,73 +1155,6 @@ import { createKnexSnapSystem } from './knex-snap.js';
           </section>`;
       }
       document.getElementById('modelCheckModal').classList.remove('hidden');
-    }
-
-    function getPendingFlexConnection(movingInst, chosen) {
-      if (!chosen.movingPort || !chosen.targetPort || chosen.movingPort.type !== 'slot' || chosen.targetPort.type !== 'slot') return null;
-      let flexInstance, flexPort, supportInstance, supportPort;
-      if (movingInst.isFlexible) {
-        flexInstance = movingInst;
-        flexPort = chosen.movingPort;
-        supportInstance = chosen.targetPort.inst;
-        supportPort = chosen.targetPort;
-      } else if (chosen.targetPort.inst?.isFlexible) {
-        flexInstance = chosen.targetPort.inst;
-        flexPort = chosen.targetPort;
-        supportInstance = movingInst;
-        supportPort = chosen.movingPort;
-      } else return null;
-
-      const supportPart = state.partsCatalog.find(part => part.id === supportInstance.partId);
-      if (!supportPart || supportPart.category !== 'Conectores') return null;
-      const box = flexInstance.flexBaseGeometry.boundingBox;
-      const axis = flexInstance.flexAxisIndex;
-      const endpointCoord = Number(flexPort.raw.pos[axis]);
-      const start = box.min.getComponent(axis);
-      const end = box.max.getComponent(axis);
-      const endIndex = Math.abs(endpointCoord - start) <= Math.abs(endpointCoord - end) ? 0 : 1;
-      return {
-        flexUid: flexInstance.uid,
-        endIndex,
-        supportUid: supportInstance.uid,
-        supportPortIndex: supportPort.index
-      };
-    }
-
-    function getPendingHingeConnection(movingInst, chosen) {
-      const movingPort = chosen.movingPort;
-      const targetPort = chosen.targetPort;
-      if (!movingPort || !targetPort) return null;
-      const hingePort = movingPort.inst?.isHinge ? movingPort : targetPort.inst?.isHinge ? targetPort : null;
-      if (!hingePort || !['fixed', 'moving'].includes(hingePort.raw.hingeSide)) return null;
-      const attachedPort = hingePort === movingPort ? targetPort : movingPort;
-      const attachedInst = attachedPort.inst;
-      if (!attachedInst || attachedInst === hingePort.inst) return null;
-      return {
-        hingeUid: hingePort.inst.uid,
-        hingePortIndex: hingePort.index,
-        side: hingePort.raw.hingeSide,
-        attachedUid: attachedInst.uid,
-        attachedPortIndex: attachedPort.index
-      };
-    }
-
-    function commitFlexibleConnection(connection) {
-      if (!connection) return;
-      if (connection.hingeUid) {
-        if (registerHingeAttachment(connection)) showToast('La pieza quedó vinculada a la bisagra.', 'success');
-        return;
-      }
-      const flexInstance = state.sceneInstances.find(inst => inst.uid === connection.flexUid && inst.isFlexible);
-      const support = state.sceneInstances.find(inst => inst.uid === connection.supportUid);
-      if (!flexInstance || !support) return;
-      flexInstance.flexAnchors[connection.endIndex] = {
-        instanceUid: support.uid,
-        portIndex: connection.supportPortIndex
-      };
-      flexInstance.flexIgnoreAutoSag = false;
-      deformFlexibleInstance(flexInstance);
-      showToast('El eje flexible se ajustó a la posición de sus conectores.', 'success');
     }
 
     function updateJoinModeUI() {
@@ -2668,20 +2359,6 @@ import { createKnexSnapSystem } from './knex-snap.js';
     const workspaceContext = viewport.closest('main');
     workspaceContext?.addEventListener('contextmenu', (e) => e.preventDefault(), true);
 
-    function finishFlexibleEndpointDrag() {
-      const inst = flexEditor.instance;
-      const wasMoved = flexEditor.moved;
-      flexEditor.draggingIndex = -1;
-      flexEditor.moved = false;
-      orbitControls.enabled = true;
-      renderer.domElement.style.cursor = state.transformMode === 'orbit' ? 'grab' : 'default';
-      if (wasMoved && inst) {
-        refreshFlexibleInstanceEdges(inst);
-        pushHistorySnapshot();
-        scheduleAutoSave();
-      }
-    }
-
     // Cierra el rectángulo de selección y el arrastre si el navegador los interrumpe
     function cancelPointerActions() {
       const wasMoved = dragState.isDragging && dragState.moved;
@@ -2868,21 +2545,7 @@ import { createKnexSnapSystem } from './knex-snap.js';
         const hitPoint = new THREE.Vector3();
         if (!raycaster.ray.intersectPlane(dragPlane, hitPoint)) return;
 
-        const inst = flexEditor.instance;
-        const bendIndex = flexEditor.draggingIndex;
-        const targetWorld = hitPoint.add(flexEditor.dragOffset);
-        const localTarget = inst.mesh.worldToLocal(targetWorld.clone());
-        const info = createFlexibleCurveInfo(inst);
-        const offset = localTarget.sub(info.baseControlPoints[bendIndex]);
-        offset.setComponent(inst.flexAxisIndex, 0);
-        const maxOffset = Math.max(2, inst.flexBaseGeometry.boundingBox.getSize(new THREE.Vector3()).getComponent(inst.flexAxisIndex) * 0.46);
-        if (offset.length() > maxOffset) offset.setLength(maxOffset);
-        inst.flexCurveBends = offset.toArray();
-        inst.flexIgnoreAutoSag = false;
-        deformFlexibleInstance(inst, false);
-        updateFlexibleHandles(inst);
-        updateInspectorUI();
-        updateSceneNotesPositions();
+        applyFlexibleBendTarget(flexEditor.instance, flexEditor.draggingIndex, hitPoint.add(flexEditor.dragOffset));
         return;
       }
       if (dragState.isDragging && dragState.instance) {
@@ -4222,87 +3885,7 @@ import { createKnexSnapSystem } from './knex-snap.js';
       });
 
       // Generador de Manual de Armado Paso a Paso (Estilo Instructivo K'nex + PDF)
-      document.getElementById('btnOpenManualBuilder')?.addEventListener('click', openManualBuilderModal);
-      document.getElementById('btnCloseManualModal')?.addEventListener('click', () => document.getElementById('manualBuilderModal').classList.add('hidden'));
-      document.getElementById('btnAutoGenerateSteps')?.addEventListener('click', () => {
-        autoGenerateManualSteps();
-        renderManualBuilder();
-        scheduleAutoSave();
-        showToast('Pasos de armado generados automáticamente', 'success');
-      });
-      document.getElementById('btnAddManualStep')?.addEventListener('click', () => {
-        const selectedUids = getActiveSelectionMembers().map(m => m.uid);
-        if (selectedUids.length > 0) {
-          const selSet = new Set(selectedUids);
-          state.manualSteps.forEach(st => { st.uids = st.uids.filter(u => !selSet.has(u)); });
-        }
-        state.manualSteps.push({
-          id: 'mstep_' + Date.now(),
-          title: `Paso ${state.manualSteps.length + 1}: Ensamblaje de sección`,
-          uids: selectedUids
-        });
-        renderManualBuilder();
-        scheduleAutoSave();
-      });
-      document.getElementById('btnPrintManualPdf')?.addEventListener('click', () => {
-        window.print();
-      });
-      document.getElementById('manualStepsOrganizerList')?.addEventListener('input', (e) => {
-        const titleInput = e.target.closest('[data-mstep-title]');
-        if (titleInput) {
-          const st = state.manualSteps.find(s => s.id === titleInput.dataset.mstepTitle);
-          if (st) {
-            st.title = titleInput.value;
-            const sheetTitleEl = document.querySelector(`[data-sheet-title="${st.id}"]`);
-            if (sheetTitleEl) sheetTitleEl.textContent = st.title;
-            scheduleAutoSave();
-          }
-        }
-      });
-      document.getElementById('manualStepsOrganizerList')?.addEventListener('click', (e) => {
-        const upBtn = e.target.closest('[data-mstep-up]');
-        if (upBtn) {
-          const idx = state.manualSteps.findIndex(s => s.id === upBtn.dataset.mstepUp);
-          if (idx > 0) {
-            [state.manualSteps[idx - 1], state.manualSteps[idx]] = [state.manualSteps[idx], state.manualSteps[idx - 1]];
-            renderManualBuilder();
-            scheduleAutoSave();
-          }
-          return;
-        }
-        const downBtn = e.target.closest('[data-mstep-down]');
-        if (downBtn) {
-          const idx = state.manualSteps.findIndex(s => s.id === downBtn.dataset.mstepDown);
-          if (idx >= 0 && idx < state.manualSteps.length - 1) {
-            [state.manualSteps[idx + 1], state.manualSteps[idx]] = [state.manualSteps[idx], state.manualSteps[idx + 1]];
-            renderManualBuilder();
-            scheduleAutoSave();
-          }
-          return;
-        }
-        const assignBtn = e.target.closest('[data-mstep-assign]');
-        if (assignBtn) {
-          const members = getActiveSelectionMembers();
-          if (members.length === 0) {
-            showToast('Selecciona piezas en el plano 3D para asignarlas a este paso', 'warning');
-            return;
-          }
-          const selSet = new Set(members.map(m => m.uid));
-          state.manualSteps.forEach(st => { st.uids = st.uids.filter(u => !selSet.has(u)); });
-          const targetStep = state.manualSteps.find(s => s.id === assignBtn.dataset.mstepAssign);
-          if (targetStep) targetStep.uids.push(...selSet);
-          renderManualBuilder();
-          scheduleAutoSave();
-          showToast(`${selSet.size} piezas asignadas al paso`, 'success');
-          return;
-        }
-        const delBtn = e.target.closest('[data-mstep-del]');
-        if (delBtn) {
-          state.manualSteps = state.manualSteps.filter(s => s.id !== delBtn.dataset.mstepDel);
-          renderManualBuilder();
-          scheduleAutoSave();
-        }
-      });
+      initManualBuilderEvents();
 
       // ViewCube 3D interactivo (Clic en caras, arrastre para orbitar y flechas adyacentes)
       let vcDragging = false;
@@ -4678,9 +4261,6 @@ import { createKnexSnapSystem } from './knex-snap.js';
       });
 
       document.getElementById('btnExitIsolateMode').addEventListener('click', toggleIsolateSubassembly);
-      document.getElementById('btnPrevManualStep')?.addEventListener('click', () => stepAssemblyManual(-1));
-      document.getElementById('btnNextManualStep')?.addEventListener('click', () => stepAssemblyManual(1));
-      document.getElementById('btnExitManualStep')?.addEventListener('click', exitAssemblyManualSteps);
       document.getElementById('btnClosePartSpecModal').addEventListener('click', () => document.getElementById('partSpecModal').classList.add('hidden'));
       document.getElementById('btnOkPartSpecModal')?.addEventListener('click', () => document.getElementById('partSpecModal').classList.add('hidden'));
     }
@@ -4688,15 +4268,32 @@ import { createKnexSnapSystem } from './knex-snap.js';
     // =========================================================================
     // 16. ATAJOS DE TECLADO, MANUAL DE PASOS, CÁMARA Y ARRANQUE
     // =========================================================================
-    const { createFlexibleRodBaseGeometry, normalizeFlexibleBends, normalizeFlexibleCurveBends, getFlexibleEndpoints, getFlexibleAutoSag, getFlexibleEndpointDirections, createFlexibleCurveInfo, sampleFlexibleCurve, getFlexibleLocalFrame, deformFlexibleInstance, refreshFlexibleInstanceEdges, refreshAllFlexibleInstanceEdges, updateAnchoredFlexibleRods, setHingeAngle, getHingeAnchorObject, updateHingeAttachments, registerHingeAttachment, captureHingeConnections, updateHingeAttachmentsForMoved, releaseHingeAttachmentsForMoved, getInstanceWorldPorts, arePortsConnected, evaluateAndApplyKnexSnap } = createKnexSnapSystem({
-      THREE, state, dragState, getActiveSelectionMembers,
-      snapIndicatorRing, snapConnectorLine, getPendingFlexConnection, getPendingHingeConnection,
-      getActiveCamera: () => activeCamera, setStatus, updateSceneNotesPositions, transformControls, updateFlexibleHandles
+    const {
+      autoDetectPortsFromGeometry,
+      createFlexibleRodBaseGeometry, normalizeFlexibleBends, normalizeFlexibleCurveBends,
+      getFlexibleEndpoints, getFlexibleAutoSag, getFlexibleEndpointDirections,
+      createFlexibleCurveInfo, sampleFlexibleCurve, getFlexibleLocalFrame,
+      deformFlexibleInstance, refreshFlexibleInstanceEdges, refreshAllFlexibleInstanceEdges, updateAnchoredFlexibleRods,
+      ensureFlexibleHandles, updateFlexibleHandles, closeFlexibleEditor, toggleFlexibleEditor,
+      resetFlexibleRodShape, applyFlexibleBendTarget, finishFlexibleEndpointDrag,
+      setHingeAngle, getHingeAnchorObject, updateHingeAttachments, registerHingeAttachment,
+      captureHingeConnections, updateHingeAttachmentsForMoved, releaseHingeAttachmentsForMoved,
+      getInstanceWorldPorts, arePortsConnected, areInstancesConnected, getConnectedAssemblyMembers,
+      analyzeModelConnections, getPendingFlexConnection, getPendingHingeConnection, commitFlexibleConnection,
+      evaluateAndApplyKnexSnap
+    } = createKnexSnapSystem({
+      THREE, state, dragState, flexEditor, scene, orbitControls, renderer, getActiveSelectionMembers,
+      snapIndicatorRing, snapConnectorLine, getActiveCamera: () => activeCamera, setStatus,
+      updateSceneNotesPositions, transformControls, pushHistorySnapshot, scheduleAutoSave, showToast, updateInspectorUI
     });
-    const { getOfficialKnexColorLabel, autoGenerateManualSteps, renderStepSnapshot, getCountableComponents, renderManualBuilder, openManualBuilderModal, stepAssemblyManual, exitAssemblyManualSteps } = createManualBuilderController({
+    const {
+      getOfficialKnexColorLabel, autoGenerateManualSteps, renderStepSnapshot, getCountableComponents,
+      renderManualBuilder, openManualBuilderModal, closeManualBuilderModal, exportManualToPdf,
+      initManualBuilderEvents, stepAssemblyManual, exitAssemblyManualSteps
+    } = createManualBuilderController({
       THREE, state, KNEX_COLORS, getAuxiliaryRenderer, scene, getGridHelpers: () => ({ gridHelper, subGridHelper }),
       shadowPlane, transformControls, getMeshMaterials, setMeshEmissive, renderer, getActiveCamera: () => activeCamera,
-      scheduleAutoSave, showToast, syncInstancesWithLayers, selectInstance
+      getActiveSelectionMembers, scheduleAutoSave, showToast, syncInstancesWithLayers, selectInstance
     });
 
     function zoomCamera(factor) {

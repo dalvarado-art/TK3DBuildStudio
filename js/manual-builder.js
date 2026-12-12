@@ -1,7 +1,7 @@
 export function createManualBuilderController({
   THREE, state, KNEX_COLORS, getAuxiliaryRenderer, scene, getGridHelpers,
   shadowPlane, transformControls, getMeshMaterials, setMeshEmissive, renderer,
-  getActiveCamera, scheduleAutoSave, showToast, syncInstancesWithLayers, selectInstance
+  getActiveCamera, getActiveSelectionMembers, scheduleAutoSave, showToast, syncInstancesWithLayers, selectInstance
 }) {
     function getOfficialKnexColorLabel(hex) {
       const found = KNEX_COLORS.find(c => c.hex.toLowerCase() === (hex || '').toLowerCase());
@@ -333,6 +333,99 @@ export function createManualBuilderController({
       document.getElementById('manualStepHud')?.classList.add('hidden');
       syncInstancesWithLayers();
     }
+  function closeManualBuilderModal() {
+    document.getElementById('manualBuilderModal')?.classList.add('hidden');
+  }
+
+  function exportManualToPdf() {
+    window.print();
+  }
+
+  function initManualBuilderEvents() {
+    document.getElementById('btnOpenManualBuilder')?.addEventListener('click', openManualBuilderModal);
+    document.getElementById('btnCloseManualModal')?.addEventListener('click', closeManualBuilderModal);
+    document.getElementById('btnAutoGenerateSteps')?.addEventListener('click', () => {
+      autoGenerateManualSteps();
+      renderManualBuilder();
+      scheduleAutoSave();
+      showToast('Pasos de armado generados automáticamente', 'success');
+    });
+    document.getElementById('btnAddManualStep')?.addEventListener('click', () => {
+      const selectedUids = getActiveSelectionMembers().map(m => m.uid);
+      if (selectedUids.length > 0) {
+        const selSet = new Set(selectedUids);
+        state.manualSteps.forEach(st => { st.uids = st.uids.filter(u => !selSet.has(u)); });
+      }
+      state.manualSteps.push({
+        id: 'mstep_' + Date.now(),
+        title: `Paso ${state.manualSteps.length + 1}: Ensamblaje de sección`,
+        uids: selectedUids
+      });
+      renderManualBuilder();
+      scheduleAutoSave();
+    });
+    document.getElementById('btnPrintManualPdf')?.addEventListener('click', exportManualToPdf);
+    document.getElementById('manualStepsOrganizerList')?.addEventListener('input', (e) => {
+      const titleInput = e.target.closest('[data-mstep-title]');
+      if (titleInput) {
+        const st = state.manualSteps.find(s => s.id === titleInput.dataset.mstepTitle);
+        if (st) {
+          st.title = titleInput.value;
+          const sheetTitleEl = document.querySelector(`[data-sheet-title="${st.id}"]`);
+          if (sheetTitleEl) sheetTitleEl.textContent = st.title;
+          scheduleAutoSave();
+        }
+      }
+    });
+    document.getElementById('manualStepsOrganizerList')?.addEventListener('click', (e) => {
+      const upBtn = e.target.closest('[data-mstep-up]');
+      if (upBtn) {
+        const idx = state.manualSteps.findIndex(s => s.id === upBtn.dataset.mstepUp);
+        if (idx > 0) {
+          [state.manualSteps[idx - 1], state.manualSteps[idx]] = [state.manualSteps[idx], state.manualSteps[idx - 1]];
+          renderManualBuilder();
+          scheduleAutoSave();
+        }
+        return;
+      }
+      const downBtn = e.target.closest('[data-mstep-down]');
+      if (downBtn) {
+        const idx = state.manualSteps.findIndex(s => s.id === downBtn.dataset.mstepDown);
+        if (idx >= 0 && idx < state.manualSteps.length - 1) {
+          [state.manualSteps[idx + 1], state.manualSteps[idx]] = [state.manualSteps[idx], state.manualSteps[idx + 1]];
+          renderManualBuilder();
+          scheduleAutoSave();
+        }
+        return;
+      }
+      const assignBtn = e.target.closest('[data-mstep-assign]');
+      if (assignBtn) {
+        const members = getActiveSelectionMembers();
+        if (members.length === 0) {
+          showToast('Selecciona piezas en el plano 3D para asignarlas a este paso', 'warning');
+          return;
+        }
+        const selSet = new Set(members.map(m => m.uid));
+        state.manualSteps.forEach(st => { st.uids = st.uids.filter(u => !selSet.has(u)); });
+        const targetStep = state.manualSteps.find(s => s.id === assignBtn.dataset.mstepAssign);
+        if (targetStep) targetStep.uids.push(...selSet);
+        renderManualBuilder();
+        scheduleAutoSave();
+        showToast(`${selSet.size} piezas asignadas al paso`, 'success');
+        return;
+      }
+      const delBtn = e.target.closest('[data-mstep-del]');
+      if (delBtn) {
+        state.manualSteps = state.manualSteps.filter(s => s.id !== delBtn.dataset.mstepDel);
+        renderManualBuilder();
+        scheduleAutoSave();
+      }
+    });
+    document.getElementById('btnPrevManualStep')?.addEventListener('click', () => stepAssemblyManual(-1));
+    document.getElementById('btnNextManualStep')?.addEventListener('click', () => stepAssemblyManual(1));
+    document.getElementById('btnExitManualStep')?.addEventListener('click', exitAssemblyManualSteps);
+  }
+
   return {
     getOfficialKnexColorLabel,
     autoGenerateManualSteps,
@@ -340,6 +433,9 @@ export function createManualBuilderController({
     getCountableComponents,
     renderManualBuilder,
     openManualBuilderModal,
+    closeManualBuilderModal,
+    exportManualToPdf,
+    initManualBuilderEvents,
     stepAssemblyManual,
     exitAssemblyManualSteps
   };
