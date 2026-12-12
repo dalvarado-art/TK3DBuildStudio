@@ -171,7 +171,7 @@ async function startCameraOverlay({ sceneInstances, activeCamera, modelName, sho
 export async function openUniversalArView(sceneInstances, activeCamera, modelName, { showToast } = {}) {
   universalARArgs = { sceneInstances, activeCamera, modelName, showToast };
   fallbackRequested = false;
-  await openARViewer({ state: { sceneInstances, activeModelName: modelName }, THREE, showToast });
+  await openARViewer({ state: { sceneInstances, activeModelName: modelName }, THREE, showToast, activeCamera });
 }
 
 function setARPreviewExpanded(expanded) {
@@ -281,12 +281,20 @@ function makeExportScene(THREE, instances) {
   return exportScene;
 }
 
-export async function openARViewer({ state, THREE, showToast }) {
+export async function openARViewer({ state, THREE, showToast, activeCamera }) {
   const visibleInstances = (state.sceneInstances || []).filter(instance => instance.mesh?.visible);
   if (visibleInstances.length === 0) {
     showToast('Agrega al menos una pieza visible para verla en AR.', 'info');
     return;
   }
+
+  universalARArgs = {
+    sceneInstances: state.sceneInstances,
+    activeCamera,
+    modelName: state.activeModelName,
+    showToast
+  };
+  fallbackRequested = false;
 
   const button = document.getElementById('btnViewAR');
   if (button) button.disabled = true;

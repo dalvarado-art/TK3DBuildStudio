@@ -3604,7 +3604,7 @@ import { createKnexSnapSystem } from './knex-snap.js';
       document.getElementById('btnViewAR')?.addEventListener('click', () => {
         const catalogSidebar = document.getElementById('leftSidebar');
         if (catalogSidebar && !catalogSidebar.classList.contains('hidden')) toggleCatalogSidebar();
-        openARViewer({ state, THREE, showToast });
+        openARViewer({ state, THREE, showToast, activeCamera });
       });
       document.getElementById('btnNewModel')?.addEventListener('click', startNewModelInWorkspace);
       document.getElementById('btnLobbyToggleTheme')?.addEventListener('click', () => applyTheme(state.theme === 'dark' ? 'light' : 'dark'));
