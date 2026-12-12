@@ -5,6 +5,7 @@ import { shareOrDownloadFile } from './mobile-pwa.js';
 let currentGlbUrl = null;
 let currentFileName = 'armado-knex.glb';
 let modelViewerLoadPromise = null;
+let arucoLoadPromise = null;
 
 async function ensureModelViewerLoaded() {
   if (customElements.get('model-viewer')) return;
@@ -22,6 +23,36 @@ async function ensureModelViewerLoaded() {
     });
   }
   await modelViewerLoadPromise;
+}
+
+function loadArucoScript(url) {
+  return new Promise((resolve, reject) => {
+    const script = document.createElement('script');
+    script.src = url;
+    script.onload = resolve;
+    script.onerror = () => reject(new Error(`No se pudo cargar ${url}`));
+    document.head.appendChild(script);
+  });
+}
+
+async function ensureArucoLoaded() {
+  if (window.CV && window.AR && window.POS && window.SVD) return;
+  if (!arucoLoadPromise) {
+    arucoLoadPromise = (async () => {
+      const base = 'https://cdn.jsdelivr.net/gh/jcmellado/js-aruco@master/samples';
+      await loadArucoScript(`${base}/getusermedia/cv.js`);
+      await loadArucoScript(`${base}/getusermedia/aruco.js`);
+      await loadArucoScript(`${base}/debug-posit/svd.js`);
+      await loadArucoScript(`${base}/debug-posit/posit1.js`);
+      if (!window.CV || !window.AR || !window.POS || !window.SVD) {
+        throw new Error('El detector ArUco no se inicializó.');
+      }
+    })().catch(error => {
+      arucoLoadPromise = null;
+      throw error;
+    });
+  }
+  await arucoLoadPromise;
 }
 let universalARArgs = null;
 let fallbackRequested = false;
@@ -104,9 +135,9 @@ function attachDeviceOrientation(statusElement) {
   };
 }
 
-function attachOverlayPointers(canvas, modelRoot, orientation) {
+function attachOverlayPointers(canvas, modelRoot, orientation, initialScale = 1) {
   const pointers = new Map();
-  let modelScale = 1;
+  let modelScale = initialScale;
   let pinchDistance = null;
 
   const updatePinch = () => {
@@ -115,6 +146,7 @@ function attachOverlayPointers(canvas, modelRoot, orientation) {
       pinchDistance = null;
       return;
     }
+
     const distance = Math.hypot(points[0].x - points[1].x, points[0].y - points[1].y);
     if (pinchDistance !== null) {
       modelScale = THREE.MathUtils.clamp(modelScale * distance / pinchDistance, 0.25, 4);
@@ -169,10 +201,72 @@ function attachOverlayPointers(canvas, modelRoot, orientation) {
       pointers.clear();
     },
     resetScale() {
-      modelScale = 1;
-      modelRoot.scale.setScalar(1);
+      modelScale = initialScale;
+      modelRoot.scale.setScalar(initialScale);
     }
   };
+}
+
+function createArucoMarkerPdfBlob() {
+  const pageWidth = 595.28;
+  const pageHeight = 841.89;
+  const markerSize = 340.157;
+  const cellSize = markerSize / 7;
+  const markerX = (pageWidth - markerSize) / 2;
+  const markerY = (pageHeight - markerSize) / 2;
+  const content = [];
+
+  content.push('BT /F1 16 Tf 55 790 Td (TK K\'nex 3D Studio - Marcador ArUco) Tj ET');
+  content.push('BT /F1 11 Tf 55 768 Td (Imprime a 100% y coloca el marcador sobre la mesa) Tj ET');
+  content.push('0 0 0 rg');
+  for (let row = 0; row < 7; row += 1) {
+    for (let column = 0; column < 7; column += 1) {
+      const isBorder = row === 0 || row === 6 || column === 0 || column === 6;
+      const isMarkerId0 = row > 0 && row < 6 && column !== 1;
+      if (!isBorder && !isMarkerId0) continue;
+      const x = markerX + column * cellSize;
+      const y = markerY + (6 - row) * cellSize;
+      content.push(`${x.toFixed(2)} ${y.toFixed(2)} ${cellSize.toFixed(2)} ${cellSize.toFixed(2)} re f`);
+    }
+  }
+
+  const stream = content.join('\n');
+  const objects = [
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595.28 841.89] /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R >>',
+    `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`,
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>'
+  ];
+  let pdf = '%PDF-1.4\n%\xE2\xE3\xCF\xD3\n';
+  const offsets = [0];
+
+  objects.forEach((object, index) => {
+    offsets[index + 1] = pdf.length;
+    pdf += `${index + 1} 0 obj\n${object}\nendobj\n`;
+  });
+
+  const xrefOffset = pdf.length;
+  pdf += `xref\n0 ${objects.length + 1}\n`;
+  pdf += '0000000000 65535 f \n';
+  for (let index = 1; index <= objects.length; index += 1) {
+    pdf += `${String(offsets[index]).padStart(10, '0')} 00000 n \n`;
+  }
+  pdf += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\n`;
+  pdf += `startxref\n${xrefOffset}\n%%EOF`;
+  return new Blob([pdf], { type: 'application/pdf' });
+}
+
+function downloadArucoMarkerPdf() {
+  const blob = createArucoMarkerPdfBlob();
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = 'TK-Knex-ArUco-120mm.pdf';
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 60000);
 }
 
 function cloneRenderable(source) {
@@ -379,6 +473,199 @@ async function startWebXRHitTest({ sceneInstances, modelName, showToast } = {}) 
   }
 }
 
+async function startArucoOverlay({ sceneInstances, modelName, showToast } = {}) {
+  if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) return false;
+  try {
+    await ensureArucoLoaded();
+  } catch (error) {
+    console.warn('No se pudo cargar el detector ArUco:', error);
+    showToast?.('No se pudo cargar el detector ArUco. Se usará el modo de movimiento.', 'info');
+    return false;
+  }
+
+  let stream;
+  let renderer;
+  let processingCanvas;
+  let processingContext;
+  const clonedMaterials = new Set();
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({
+      video: {
+        facingMode: { ideal: 'environment' },
+        width: { ideal: 1280 },
+        height: { ideal: 720 }
+      },
+      audio: false
+    });
+    const video = document.getElementById('cameraOverlayVideo');
+    const canvas = document.getElementById('cameraOverlayCanvas');
+    const modal = document.getElementById('cameraOverlayModal');
+    const status = document.getElementById('cameraOverlayStatus');
+    video.srcObject = stream;
+    await video.play();
+
+    const overlayScene = new THREE.Scene();
+    overlayScene.background = null;
+    const workPlaneRoot = new THREE.Group();
+    const modelRoot = new THREE.Group();
+    for (const instance of sceneInstances) {
+      if (!instance.mesh?.visible) continue;
+      const clone = cloneRenderable(instance.mesh);
+      if (clone) modelRoot.add(clone);
+    }
+    modelRoot.updateMatrixWorld(true);
+    const bounds = new THREE.Box3().setFromObject(modelRoot);
+    if (!bounds.isEmpty()) modelRoot.position.sub(bounds.getCenter(new THREE.Vector3()));
+    modelRoot.updateMatrixWorld(true);
+    workPlaneRoot.add(modelRoot);
+    overlayScene.add(workPlaneRoot);
+    modelRoot.traverse(node => {
+      if (!node.isMesh || !node.material) return;
+      const materials = Array.isArray(node.material) ? node.material : [node.material];
+      materials.forEach(material => clonedMaterials.add(material));
+    });
+    overlayScene.add(new THREE.HemisphereLight(0xffffff, 0x667085, 2.1));
+    const keyLight = new THREE.DirectionalLight(0xffffff, 2.0);
+    keyLight.position.set(3, 5, 4);
+    overlayScene.add(keyLight);
+
+    renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true, preserveDrawingBuffer: true });
+    renderer.setClearColor(0x000000, 0);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+
+    const modelSize = bounds.isEmpty() ? 100 : Math.max(...bounds.getSize(new THREE.Vector3()).toArray(), 10);
+    const markerSizeMm = 120;
+    const initialModelScale = THREE.MathUtils.clamp(markerSizeMm * 0.75 / modelSize, 0.1, 3);
+    modelRoot.scale.setScalar(initialModelScale);
+
+    const camera = new THREE.PerspectiveCamera(40, 1, 0.1, 5000);
+    camera.position.set(0, 0, 0);
+    camera.lookAt(0, 0, -1);
+
+    const resize = () => {
+      const width = Math.max(1, modal.clientWidth);
+      const height = Math.max(1, modal.clientHeight);
+      renderer.setSize(width, height, false);
+      camera.aspect = width / height;
+      camera.updateProjectionMatrix();
+    };
+
+    processingCanvas = document.createElement('canvas');
+    processingCanvas.width = 320;
+    processingCanvas.height = 240;
+    processingContext = processingCanvas.getContext('2d', { willReadFrequently: true });
+    if (!processingContext) throw new Error('No se pudo crear el canvas de detección ArUco.');
+
+    const detector = new window.AR.Detector();
+    const posit = new window.POS.Posit(markerSizeMm, processingCanvas.width);
+    const pointerControls = attachOverlayPointers(canvas, modelRoot, null, initialModelScale);
+    let lastDetectionTime = 0;
+    let markerDetected = false;
+
+    const applyPose = pose => {
+      const rotation = pose.bestRotation;
+      const translation = pose.bestTranslation;
+      workPlaneRoot.position.set(translation[0], translation[1], -translation[2]);
+      workPlaneRoot.rotation.set(
+        -Math.asin(-rotation[1][2]),
+        -Math.atan2(rotation[0][2], rotation[2][2]),
+        Math.atan2(rotation[1][0], rotation[1][1]),
+        'YXZ'
+      );
+      workPlaneRoot.updateMatrixWorld(true);
+    };
+
+    const detectMarker = () => {
+      if (video.readyState < 2 || !video.videoWidth || !video.videoHeight) return;
+      const sourceAspect = video.videoWidth / video.videoHeight;
+      const targetAspect = processingCanvas.width / processingCanvas.height;
+      let sourceX = 0;
+      let sourceY = 0;
+      let sourceWidth = video.videoWidth;
+      let sourceHeight = video.videoHeight;
+      if (sourceAspect > targetAspect) {
+        sourceWidth = video.videoHeight * targetAspect;
+        sourceX = (video.videoWidth - sourceWidth) / 2;
+      } else {
+        sourceHeight = video.videoWidth / targetAspect;
+        sourceY = (video.videoHeight - sourceHeight) / 2;
+      }
+      processingContext.drawImage(
+        video,
+        sourceX,
+        sourceY,
+        sourceWidth,
+        sourceHeight,
+        0,
+        0,
+        processingCanvas.width,
+        processingCanvas.height
+      );
+      const imageData = processingContext.getImageData(0, 0, processingCanvas.width, processingCanvas.height);
+      const markers = detector.detect(imageData);
+      const marker = markers.find(item => item.id === 0);
+      if (!marker) {
+        if (markerDetected && status) {
+          status.textContent = 'Marcador perdido. Conservando la última posición.';
+        }
+        return;
+      }
+      const corners = marker.corners.map(corner => ({
+        x: corner.x - processingCanvas.width / 2,
+        y: processingCanvas.height / 2 - corner.y
+      }));
+      const pose = posit.pose(corners);
+      if (pose?.bestRotation && pose?.bestTranslation) {
+        applyPose(pose);
+        markerDetected = true;
+        if (status) status.textContent = 'Marcador detectado. Modelo fijado sobre el plano de trabajo.';
+      }
+    };
+
+    const frame = time => {
+      if (!cameraOverlay) return;
+      cameraOverlay.frameId = requestAnimationFrame(frame);
+      if (time - lastDetectionTime > 80) {
+        lastDetectionTime = time;
+        detectMarker();
+      }
+      renderer.render(overlayScene, camera);
+    };
+
+    cameraOverlay = {
+      stream,
+      renderer,
+      resize,
+      frameId: 0,
+      scene: overlayScene,
+      modelName,
+      clonedMaterials,
+      pointerCleanup: pointerControls.cleanup,
+      resetOrientation: () => {
+        pointerControls.resetScale();
+        workPlaneRoot.position.set(0, 0, 0);
+        workPlaneRoot.rotation.set(0, 0, 0);
+      }
+    };
+    modal.classList.remove('hidden');
+    closeARViewer();
+    if (status) status.textContent = 'Busca el marcador ArUco sobre la mesa.';
+    resize();
+    window.addEventListener('resize', resize);
+    frame(performance.now());
+    return true;
+  } catch (error) {
+    stream?.getTracks().forEach(track => track.stop());
+    renderer?.dispose();
+    renderer?.forceContextLoss?.();
+    clonedMaterials.forEach(material => material.dispose());
+    console.error('No se pudo iniciar el modo ArUco:', error);
+    showToast?.('No se pudo iniciar el modo ArUco. Se usará el modo de movimiento.', 'info');
+    return false;
+  }
+}
+
 function stopCameraOverlay() {
   if (!cameraOverlay) return;
   cancelAnimationFrame(cameraOverlay.frameId);
@@ -411,6 +698,10 @@ async function startCameraOverlay({ sceneInstances, activeCamera, modelName, sho
   const button = document.getElementById('btnStartAR');
   if (button) button.disabled = true;
   stopWebXR();
+  if (await startArucoOverlay({ sceneInstances, activeCamera, modelName, showToast })) {
+    if (button) button.disabled = false;
+    return;
+  }
   const orientationAllowed = await requestDeviceOrientationPermission();
   let stream;
   let renderer;
@@ -781,4 +1072,5 @@ export function initARViewerControls() {
     link.download = currentFileName;
     link.click();
   });
+  document.getElementById('btnDownloadArucoPdf')?.addEventListener('click', downloadArucoMarkerPdf);
 }

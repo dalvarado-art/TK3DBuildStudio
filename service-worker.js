@@ -1,4 +1,4 @@
-const CACHE_NAME = 'knex-studio-shell-v22';
+const CACHE_NAME = 'knex-studio-shell-v23';
 const APP_SHELL = [
   './',
   './index.html',
@@ -23,9 +23,9 @@ const APP_SHELL = [
   './js/main.js',
   './js/manual-builder.js',
   './js/knex-snap.js',
-  './js/mobile-pwa.js?v=22',
+  './js/mobile-pwa.js?v=23',
   './js/ar-viewer.js',
-  './js/i18n.js?v=22',
+  './js/i18n.js?v=23',
   './js/state.js',
   './js/catalog-data.js',
   './js/geometry-factories.js',

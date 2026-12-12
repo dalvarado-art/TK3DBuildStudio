@@ -6,11 +6,11 @@ import * as THREE from 'three';
     import { loadStlFile, createGreenConnectorGeometry, createGrey45ConnectorGeometry, createWhite8WayConnectorGeometry, createMediumGearGeometry, createSmallGearGeometry, createBlueRodGeometry } from './geometry-factories.js';
     import { db } from './storage/catalog-db.js';
     import { state } from './state.js';
-import { initMobileAndPwaSupport, shareOrDownloadFile } from './mobile-pwa.js?v=22';
+import { initMobileAndPwaSupport, shareOrDownloadFile } from './mobile-pwa.js?v=23';
 import { closeARViewer, initARViewerControls, openARViewer } from './ar-viewer.js';
 import { createManualBuilderController } from './manual-builder.js';
 import { createKnexSnapSystem } from './knex-snap.js';
-import { initI18n, translateText } from './i18n.js?v=22';
+import { initI18n, translateText } from './i18n.js?v=23';
 
     // =========================================================================
     // 4. ESTADO GLOBAL DE LA APLICACIÓN

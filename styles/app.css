@@ -254,19 +254,30 @@
       grid-row: 1;
     }
 
+    #arViewerFooter #btnDownloadArucoPdf,
+    #arViewerFooter #btnCloseARViewerFooter {
+      grid-column: 1 / -1;
+    }
+
+    #arViewerFooter #btnDownloadArucoPdf {
+      grid-row: 3;
+    }
+
+    #arViewerFooter #btnCloseARViewerFooter {
+      grid-row: 4;
+    }
+
     @media (max-width: 640px) {
       #arViewerFooter {
         grid-template-columns: repeat(2, minmax(0, 1fr));
       }
 
       #arViewerFooter #btnStartAR,
+      #arViewerFooter #btnDownloadArucoPdf,
       #arViewerFooter #btnCloseARViewerFooter {
         grid-column: 1 / -1;
       }
 
-      #arViewerFooter #btnCloseARViewerFooter {
-        grid-row: 3;
-      }
     }
 
     #arModelViewer {
