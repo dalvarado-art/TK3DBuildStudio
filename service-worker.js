@@ -1,4 +1,4 @@
-const CACHE_NAME = 'knex-studio-shell-v14';
+const CACHE_NAME = 'knex-studio-shell-v15';
 const APP_SHELL = [
   './',
   './index.html',
@@ -93,7 +93,12 @@ self.addEventListener('fetch', event => {
   if (url.origin !== self.location.origin) return;
 
   const isManifestRequest = url.pathname.endsWith('/manifest.webmanifest');
-  if (request.mode === 'navigate' || isManifestRequest) {
+  const isNetworkFirst = request.mode === 'navigate' ||
+    isManifestRequest ||
+    url.pathname.endsWith('.js') ||
+    url.pathname.endsWith('.css') ||
+    url.pathname.endsWith('.html');
+  if (isNetworkFirst) {
     event.respondWith((async () => {
       try {
         const response = await fetch(request);
@@ -103,10 +108,19 @@ self.addEventListener('fetch', event => {
         }
         return response;
       } catch {
-        const cachedResponse = await caches.match(request) || (isManifestRequest
-          ? await caches.match(new URL('./manifest.webmanifest', self.registration.scope).href)
-          : await caches.match(new URL('./index.html', self.registration.scope).href));
+        const cachedResponse = await caches.match(request);
         if (cachedResponse) return cachedResponse;
+        if (isManifestRequest) {
+          const manifestFallback = await caches.match(
+            new URL('./manifest.webmanifest', self.registration.scope).href
+          );
+          if (manifestFallback) return manifestFallback;
+        } else if (request.mode === 'navigate') {
+          const indexFallback = await caches.match(
+            new URL('./index.html', self.registration.scope).href
+          );
+          if (indexFallback) return indexFallback;
+        }
         return Response.error();
       }
     })());
