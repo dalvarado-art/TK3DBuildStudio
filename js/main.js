@@ -10,6 +10,7 @@ import { initMobileAndPwaSupport, shareOrDownloadFile } from './mobile-pwa.js';
 import { closeARViewer, initARViewerControls, openARViewer } from './ar-viewer.js';
 import { createManualBuilderController } from './manual-builder.js';
 import { createKnexSnapSystem } from './knex-snap.js';
+import { initI18n, translateText } from './i18n.js';
 
     // =========================================================================
     // 4. ESTADO GLOBAL DE LA APLICACIÓN
@@ -3578,7 +3579,7 @@ import { createKnexSnapSystem } from './knex-snap.js';
       const lobby = document.getElementById('homeLobbyOverlay');
       try {
         state.activeModelId = 'model_' + Date.now();
-        state.activeModelName = `Armado K'nex #${state.savedModels.length + 1}`;
+        state.activeModelName = translateText(`Armado K'nex #${state.savedModels.length + 1}`);
         const titleInput = document.getElementById('activeModelTitleInput');
         if (titleInput) titleInput.value = state.activeModelName;
         await loadSceneData({ instances: [], layers: [{ id: 'layer_default', name: 'Capa Base', visible: true, locked: false }], notes: [] }, true);
@@ -3600,6 +3601,7 @@ import { createKnexSnapSystem } from './knex-snap.js';
     // 15. REGISTRO DE EVENTOS DE INTERFAZ Y ATAJOS DE TECLADO
     // =========================================================================
     function setupUIEvents() {
+      initI18n();
       initARViewerControls();
       document.getElementById('btnViewAR')?.addEventListener('click', () => {
         const catalogSidebar = document.getElementById('leftSidebar');
@@ -3618,7 +3620,7 @@ import { createKnexSnapSystem } from './knex-snap.js';
       });
 
       document.getElementById('activeModelTitleInput')?.addEventListener('input', (e) => {
-        state.activeModelName = e.target.value.trim() || 'Armado K\'nex';
+        state.activeModelName = e.target.value.trim() || translateText('Armado K\'nex');
         scheduleAutoSave();
       });
 

@@ -55,15 +55,18 @@
             </div>
           </div>
 
-          <button id="btnLobbyToggleTheme" class="px-3.5 py-2 rounded-xl bg-[#FFFFFF] dark:bg-[#2F3644] hover:bg-slate-50 dark:hover:bg-[#394152] border border-slate-200 dark:border-[#454f63] text-[#2F3644] dark:text-[#FFE870] text-xs font-semibold flex items-center gap-2 shadow-sm transition cursor-pointer" title="Alternar Tema Claro / Oscuro">
-            <svg class="w-4 h-4 text-[#FFE870] hidden dark:block" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>
-            </svg>
-            <svg class="w-4 h-4 text-[#567DF6] block dark:hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>
-            </svg>
-            <span class="text-[#2F3644] dark:text-[#FFFFFF]">Tema</span>
-          </button>
+          <div class="flex items-center gap-2">
+            <button id="btnLobbyToggleLanguage" data-language-toggle class="h-8 w-8 rounded-xl bg-[#FFFFFF] dark:bg-[#2F3644] hover:bg-slate-50 dark:hover:bg-[#394152] border border-slate-200 dark:border-[#454f63] text-[#2F3644] dark:text-[#FFFFFF] text-xs font-bold shadow-sm transition cursor-pointer" aria-label="Cambiar a inglés" title="Cambiar a inglés">EN</button>
+            <button id="btnLobbyToggleTheme" class="px-3.5 py-2 rounded-xl bg-[#FFFFFF] dark:bg-[#2F3644] hover:bg-slate-50 dark:hover:bg-[#394152] border border-slate-200 dark:border-[#454f63] text-[#2F3644] dark:text-[#FFE870] text-xs font-semibold flex items-center gap-2 shadow-sm transition cursor-pointer" title="Alternar Tema Claro / Oscuro">
+              <svg class="w-4 h-4 text-[#FFE870] hidden dark:block" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>
+              </svg>
+              <svg class="w-4 h-4 text-[#567DF6] block dark:hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>
+              </svg>
+              <span class="text-[#2F3644] dark:text-[#FFFFFF]">Tema</span>
+            </button>
+          </div>
         </div>
 
         <!-- Dos Tarjetas Grandes de Acción Principal (Modelo Nuevo & Cargar Modelo) -->
@@ -360,6 +363,7 @@
         </button>
 
         <!-- Botón Tema Claro / Oscuro -->
+        <button id="btnWorkspaceToggleLanguage" data-language-toggle class="h-8 w-8 rounded-lg bg-cad-surface hover:bg-cad-border border border-cad-border text-cad-text text-xs font-bold transition shrink-0" aria-label="Cambiar a inglés" title="Cambiar a inglés">EN</button>
         <button id="btnToggleTheme" class="h-8 w-8 rounded-lg bg-cad-surface hover:bg-cad-border border border-cad-border text-cad-text flex items-center justify-center transition shrink-0" title="Alternar Tema Claro / Oscuro">
           <svg id="iconSun" class="w-4 h-4 text-[#FFE870]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>
