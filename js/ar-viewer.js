@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
 import { shareOrDownloadFile } from './mobile-pwa.js';
 
@@ -27,6 +26,7 @@ async function ensureModelViewerLoaded() {
 let universalARArgs = null;
 let fallbackRequested = false;
 let cameraOverlay = null;
+let webXRState = null;
 
 async function requestDeviceOrientationPermission() {
   const OrientationEvent = window.DeviceOrientationEvent;
@@ -44,19 +44,29 @@ function attachDeviceOrientation(statusElement) {
   const baseline = new THREE.Quaternion();
   const current = new THREE.Quaternion();
   const target = new THREE.Quaternion();
+  const horizontalOffset = new THREE.Quaternion();
   const euler = new THREE.Euler();
+  const screenAxis = new THREE.Vector3(0, 0, 1);
+  const deviceRotation = new THREE.Quaternion();
+  const screenRotation = new THREE.Quaternion();
+  const deviceToThree = new THREE.Quaternion(-Math.sqrt(0.5), 0, 0, Math.sqrt(0.5));
   let calibrated = false;
 
   const handleOrientation = event => {
     if (event.beta == null || event.gamma == null) return;
     const alpha = event.alpha ?? 0;
+    const screenAngle = THREE.MathUtils.degToRad(
+      window.screen?.orientation?.angle ?? window.orientation ?? 0
+    );
     euler.set(
       THREE.MathUtils.degToRad(event.beta),
       THREE.MathUtils.degToRad(alpha),
       -THREE.MathUtils.degToRad(event.gamma),
       'YXZ'
     );
-    current.setFromEuler(euler);
+    deviceRotation.setFromEuler(euler);
+    screenRotation.setFromAxisAngle(screenAxis, -screenAngle);
+    current.copy(deviceRotation).multiply(deviceToThree).multiply(screenRotation);
     if (!calibrated) {
       baseline.copy(current);
       calibrated = true;
@@ -66,17 +76,101 @@ function attachDeviceOrientation(statusElement) {
       }
       return;
     }
-    target.copy(baseline).invert().multiply(current);
+    target.copy(baseline).invert().multiply(current).multiply(horizontalOffset);
   };
 
   window.addEventListener('deviceorientation', handleOrientation, true);
   return {
     target,
     handler: handleOrientation,
+    adjustHorizontal(deltaRadians) {
+      if (!calibrated) return;
+      const yaw = new THREE.Quaternion().setFromAxisAngle(
+        new THREE.Vector3(0, 1, 0),
+        deltaRadians
+      );
+      horizontalOffset.multiply(yaw);
+      target.copy(baseline).invert().multiply(current).multiply(horizontalOffset);
+    },
     reset() {
       if (!calibrated) return;
       baseline.copy(current);
       target.identity();
+      horizontalOffset.identity();
+      if (statusElement) {
+        statusElement.textContent = 'Modelo recalibrado: movimiento centrado.';
+      }
+    }
+  };
+}
+
+function attachOverlayPointers(canvas, modelRoot, orientation) {
+  const pointers = new Map();
+  let modelScale = 1;
+  let pinchDistance = null;
+
+  const updatePinch = () => {
+    const points = [...pointers.values()];
+    if (points.length !== 2) {
+      pinchDistance = null;
+      return;
+    }
+    const distance = Math.hypot(points[0].x - points[1].x, points[0].y - points[1].y);
+    if (pinchDistance !== null) {
+      modelScale = THREE.MathUtils.clamp(modelScale * distance / pinchDistance, 0.25, 4);
+      modelRoot.scale.setScalar(modelScale);
+    }
+    pinchDistance = distance;
+  };
+
+  const handlePointerDown = event => {
+    canvas.setPointerCapture?.(event.pointerId);
+    pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    updatePinch();
+  };
+
+  const handlePointerMove = event => {
+    const previous = pointers.get(event.pointerId);
+    if (!previous) return;
+    const deltaX = event.clientX - previous.x;
+    const deltaY = event.clientY - previous.y;
+    pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    if (pointers.size === 1) {
+      orientation?.adjustHorizontal(deltaX * 0.004);
+      if (Math.abs(deltaY) > 2) {
+        modelScale = THREE.MathUtils.clamp(modelScale - deltaY * 0.0015, 0.25, 4);
+        modelRoot.scale.setScalar(modelScale);
+      }
+    } else {
+      updatePinch();
+    }
+  };
+
+  const handlePointerUp = event => {
+    pointers.delete(event.pointerId);
+    pinchDistance = null;
+    canvas.releasePointerCapture?.(event.pointerId);
+  };
+
+  const preventContextMenu = event => event.preventDefault();
+  canvas.addEventListener('pointerdown', handlePointerDown);
+  canvas.addEventListener('pointermove', handlePointerMove);
+  canvas.addEventListener('pointerup', handlePointerUp);
+  canvas.addEventListener('pointercancel', handlePointerUp);
+  canvas.addEventListener('contextmenu', preventContextMenu);
+
+  return {
+    cleanup() {
+      canvas.removeEventListener('pointerdown', handlePointerDown);
+      canvas.removeEventListener('pointermove', handlePointerMove);
+      canvas.removeEventListener('pointerup', handlePointerUp);
+      canvas.removeEventListener('pointercancel', handlePointerUp);
+      canvas.removeEventListener('contextmenu', preventContextMenu);
+      pointers.clear();
+    },
+    resetScale() {
+      modelScale = 1;
+      modelRoot.scale.setScalar(1);
     }
   };
 }
@@ -102,6 +196,189 @@ function cloneRenderable(source) {
   return clone;
 }
 
+function stopWebXR() {
+  if (!webXRState) return;
+  const state = webXRState;
+  webXRState = null;
+  state.session.removeEventListener('select', state.handleSelect);
+  state.session.removeEventListener('end', state.handleEnd);
+  state.hitTestSource?.cancel();
+  state.renderer.setAnimationLoop(null);
+  state.renderer.xr.enabled = false;
+  try {
+    void state.session.end().catch(error => {
+      console.warn('No se pudo cerrar la sesión WebXR:', error);
+    });
+  } catch (error) {
+    console.warn('No se pudo cerrar la sesión WebXR:', error);
+  }
+  state.renderer.dispose();
+  state.renderer.forceContextLoss?.();
+  state.clonedMaterials.forEach(material => material.dispose());
+  document.getElementById('cameraOverlayModal')?.classList.add('hidden');
+}
+
+async function startWebXRHitTest({ sceneInstances, modelName, showToast } = {}) {
+  if (!navigator.xr || !sceneInstances?.some(instance => instance.mesh?.visible)) {
+    return false;
+  }
+  let supported = false;
+  try {
+    supported = await navigator.xr.isSessionSupported('immersive-ar');
+  } catch (error) {
+    console.warn('No se pudo consultar soporte WebXR:', error);
+  }
+  if (!supported) return false;
+
+  stopWebXR();
+  closeARViewer();
+  let session;
+  let renderer;
+  let hitTestSource;
+  const clonedMaterials = new Set();
+  try {
+    session = await navigator.xr.requestSession('immersive-ar', {
+      requiredFeatures: ['hit-test'],
+      optionalFeatures: ['anchors']
+    });
+    const canvas = document.getElementById('cameraOverlayCanvas');
+    const modal = document.getElementById('cameraOverlayModal');
+    const status = document.getElementById('cameraOverlayStatus');
+    renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true });
+    renderer.setClearColor(0x000000, 0);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.xr.enabled = true;
+    renderer.xr.setReferenceSpaceType('local');
+
+    const xrScene = new THREE.Scene();
+    xrScene.add(new THREE.HemisphereLight(0xffffff, 0x667085, 2.1));
+    const keyLight = new THREE.DirectionalLight(0xffffff, 2.0);
+    keyLight.position.set(3, 5, 4);
+    xrScene.add(keyLight);
+
+    const anchorRoot = new THREE.Group();
+    anchorRoot.matrixAutoUpdate = false;
+    anchorRoot.visible = false;
+    xrScene.add(anchorRoot);
+
+    const modelRoot = new THREE.Group();
+    for (const instance of sceneInstances) {
+      if (!instance.mesh?.visible) continue;
+      const clone = cloneRenderable(instance.mesh);
+      if (clone) modelRoot.add(clone);
+    }
+    modelRoot.updateMatrixWorld(true);
+    const bounds = new THREE.Box3().setFromObject(modelRoot);
+    if (!bounds.isEmpty()) modelRoot.position.sub(bounds.getCenter(new THREE.Vector3()));
+    modelRoot.updateMatrixWorld(true);
+    modelRoot.scale.setScalar(0.001);
+    anchorRoot.add(modelRoot);
+    modelRoot.traverse(node => {
+      if (!node.isMesh || !node.material) return;
+      const materials = Array.isArray(node.material) ? node.material : [node.material];
+      materials.forEach(material => clonedMaterials.add(material));
+    });
+
+    const reticle = new THREE.Mesh(
+      new THREE.RingGeometry(0.06, 0.075, 32).rotateX(-Math.PI / 2),
+      new THREE.MeshBasicMaterial({ color: 0x13D18D, side: THREE.DoubleSide })
+    );
+    reticle.matrixAutoUpdate = false;
+    reticle.visible = false;
+    xrScene.add(reticle);
+
+    const viewerReferenceSpace = await session.requestReferenceSpace('viewer');
+    const localReferenceSpace = await session.requestReferenceSpace('local');
+    hitTestSource = await session.requestHitTestSource({ space: viewerReferenceSpace });
+    await renderer.xr.setSession(session);
+
+    let latestHit = null;
+    let latestHitPoseMatrix = null;
+    let anchor = null;
+
+    const placeAnchor = async () => {
+      if (!latestHit) {
+        if (status) status.textContent = 'Apunta hacia una superficie antes de tocar para colocar.';
+        return;
+      }
+      try {
+        if (typeof latestHit.createAnchor === 'function') {
+          anchor = await latestHit.createAnchor();
+          anchorRoot.visible = true;
+          reticle.visible = false;
+          if (status) status.textContent = 'Modelo anclado. Camina alrededor para inspeccionarlo.';
+        } else if (latestHitPoseMatrix) {
+          anchorRoot.matrix.copy(latestHitPoseMatrix);
+          anchorRoot.visible = true;
+          reticle.visible = false;
+          if (status) status.textContent = 'Modelo colocado. Camina alrededor para inspeccionarlo.';
+        }
+      } catch (error) {
+        console.error('No se pudo crear el ancla WebXR:', error);
+        showToast?.('No se pudo fijar el modelo en el espacio. Inténtalo de nuevo.', 'error');
+      }
+    };
+
+    const handleSelect = () => {
+      void placeAnchor();
+    };
+    const handleEnd = () => {
+      if (webXRState?.session === session) stopWebXR();
+    };
+    session.addEventListener('select', handleSelect);
+    session.addEventListener('end', handleEnd);
+
+    renderer.setAnimationLoop((time, frame) => {
+      if (frame) {
+        const hitTestResults = frame.getHitTestResults(hitTestSource);
+        if (hitTestResults.length) {
+          latestHit = hitTestResults[0];
+          const pose = latestHit.getPose(localReferenceSpace);
+          if (pose) {
+            latestHitPoseMatrix = new THREE.Matrix4().fromArray(pose.transform.matrix);
+            if (!anchor) {
+              reticle.matrix.copy(latestHitPoseMatrix);
+              reticle.visible = true;
+            }
+          }
+        }
+        if (anchor) {
+          const anchorPose = frame.getPose(anchor.anchorSpace, localReferenceSpace);
+          if (anchorPose) anchorRoot.matrix.fromArray(anchorPose.transform.matrix);
+        }
+      }
+      renderer.render(xrScene, renderer.xr.getCamera());
+    });
+
+    webXRState = {
+      session,
+      renderer,
+      hitTestSource,
+      clonedMaterials,
+      handleSelect,
+      handleEnd
+    };
+    modal.classList.remove('hidden');
+    if (status) status.textContent = 'Apunta hacia una mesa y toca para fijar el modelo.';
+    return true;
+  } catch (error) {
+    hitTestSource?.cancel();
+    if (session) {
+      try {
+        await session.end();
+      } catch (sessionError) {
+        console.warn('No se pudo cerrar la sesión WebXR fallida:', sessionError);
+      }
+    }
+    renderer?.dispose();
+    renderer?.forceContextLoss?.();
+    clonedMaterials.forEach(material => material.dispose());
+    console.error('No se pudo iniciar WebXR:', error);
+    showToast?.('No se pudo iniciar AR nativo. Se abrirá la cámara en vivo.', 'info');
+    return false;
+  }
+}
+
 function stopCameraOverlay() {
   if (!cameraOverlay) return;
   cancelAnimationFrame(cameraOverlay.frameId);
@@ -109,7 +386,8 @@ function stopCameraOverlay() {
   if (cameraOverlay.orientationHandler) {
     window.removeEventListener('deviceorientation', cameraOverlay.orientationHandler, true);
   }
-  cameraOverlay.controls.dispose();
+  cameraOverlay.pointerCleanup?.();
+  cameraOverlay.controls?.dispose();
   cameraOverlay.stream.getTracks().forEach(track => track.stop());
   const video = document.getElementById('cameraOverlayVideo');
   if (video) video.srcObject = null;
@@ -132,10 +410,10 @@ async function startCameraOverlay({ sceneInstances, activeCamera, modelName, sho
 
   const button = document.getElementById('btnStartAR');
   if (button) button.disabled = true;
+  stopWebXR();
   const orientationAllowed = await requestDeviceOrientationPermission();
   let stream;
   let renderer;
-  let controls;
   const clonedMaterials = new Set();
   try {
     stream = await navigator.mediaDevices.getUserMedia({
@@ -151,6 +429,7 @@ async function startCameraOverlay({ sceneInstances, activeCamera, modelName, sho
 
     const overlayScene = new THREE.Scene();
     overlayScene.background = null;
+    const pivotGroup = new THREE.Group();
     const modelRoot = new THREE.Group();
     for (const instance of sceneInstances) {
       if (!instance.mesh?.visible) continue;
@@ -161,7 +440,8 @@ async function startCameraOverlay({ sceneInstances, activeCamera, modelName, sho
     const bounds = new THREE.Box3().setFromObject(modelRoot);
     if (!bounds.isEmpty()) modelRoot.position.sub(bounds.getCenter(new THREE.Vector3()));
     modelRoot.updateMatrixWorld(true);
-    overlayScene.add(modelRoot);
+    pivotGroup.add(modelRoot);
+    overlayScene.add(pivotGroup);
     modelRoot.traverse(node => {
       if (!node.isMesh || !node.material) return;
       const materials = Array.isArray(node.material) ? node.material : [node.material];
@@ -180,17 +460,8 @@ async function startCameraOverlay({ sceneInstances, activeCamera, modelName, sho
     const modelSize = bounds.isEmpty() ? 100 : Math.max(...bounds.getSize(new THREE.Vector3()).toArray(), 10);
     const camera = new THREE.PerspectiveCamera(40, 1, 0.1, modelSize * 100);
     camera.up.set(0, 1, 0);
-    const direction = activeCamera?.getWorldDirection(new THREE.Vector3()) || new THREE.Vector3(0, -0.25, -1);
-    camera.position.copy(direction).negate().normalize().multiplyScalar(modelSize * 2.4);
+    camera.position.set(0, 0, modelSize * 2.4);
     camera.lookAt(0, 0, 0);
-    controls = new OrbitControls(camera, canvas);
-    controls.target.set(0, 0, 0);
-    controls.enableDamping = true;
-    controls.dampingFactor = 0.08;
-    controls.enablePan = true;
-    controls.minDistance = modelSize * 0.15;
-    controls.maxDistance = modelSize * 12;
-    controls.touches = { ONE: THREE.TOUCH.ROTATE, TWO: THREE.TOUCH.DOLLY_PAN };
 
     const resize = () => {
       const width = Math.max(1, modal.clientWidth);
@@ -204,36 +475,39 @@ async function startCameraOverlay({ sceneInstances, activeCamera, modelName, sho
     const orientation = orientationAllowed
       ? attachDeviceOrientation(status)
       : null;
+    const pointerControls = attachOverlayPointers(canvas, modelRoot, orientation);
+    const resetOrientation = () => {
+      orientation?.reset();
+      pointerControls.resetScale();
+    };
     if (status) {
       status.textContent = orientation
-        ? 'Movimiento listo: inclina o gira el teléfono para interactuar con el armado.'
-        : 'Movimiento no disponible en este navegador. Usa los gestos táctiles para interactuar.';
+        ? 'Movimiento listo: inclina o gira el teléfono para rodear el armado.'
+        : 'Movimiento no disponible. Usa un dedo para centrar y dos dedos para acercar.';
     }
     const frame = () => {
       if (!cameraOverlay) return;
       cameraOverlay.frameId = requestAnimationFrame(frame);
-      controls.update();
-      if (orientation) modelRoot.quaternion.slerp(orientation.target, 0.16);
+      if (orientation) camera.quaternion.slerp(orientation.target, 0.16);
       renderer.render(overlayScene, camera);
     };
     cameraOverlay = {
       stream,
       renderer,
-      controls,
       resize,
       frameId: 0,
       scene: overlayScene,
       modelName,
       clonedMaterials,
       orientationHandler: orientation?.handler || null,
-      resetOrientation: orientation?.reset || null
+      pointerCleanup: pointerControls.cleanup,
+      resetOrientation
     };
     resize();
     window.addEventListener('resize', resize);
     frame();
   } catch (error) {
     stream?.getTracks().forEach(track => track.stop());
-    controls?.dispose();
     renderer?.dispose();
     clonedMaterials.forEach(material => material.dispose());
     console.error('No se pudo iniciar la cámara superpuesta:', error);
@@ -292,6 +566,7 @@ function setARPreviewExpanded(expanded) {
 }
 
 export function closeARViewer() {
+  stopWebXR();
   const modal = document.getElementById('arViewerModal');
   const modelViewer = document.getElementById('arModelViewer');
   setARPreviewExpanded(false);
@@ -435,7 +710,9 @@ export function initARViewerControls() {
   document.getElementById('btnCloseARViewer')?.addEventListener('click', closeARViewer);
   document.getElementById('btnCloseARViewerFooter')?.addEventListener('click', closeARViewer);
   document.getElementById('btnCloseCameraOverlay')?.addEventListener('click', stopCameraOverlay);
-  document.getElementById('btnResetCameraOverlayMotion')?.addEventListener('click', () => {
+  const resetCameraOverlayMotion = document.getElementById('btnResetCameraOverlayMotion');
+  if (resetCameraOverlayMotion) resetCameraOverlayMotion.textContent = 'Recentrar modelo';
+  resetCameraOverlayMotion?.addEventListener('click', () => {
     cameraOverlay?.resetOrientation?.();
   });
   document.getElementById('btnTakeCameraOverlayPhoto')?.addEventListener('click', () => {
@@ -474,6 +751,7 @@ export function initARViewerControls() {
     const viewer = document.getElementById('arModelViewer');
     const status = document.getElementById('arViewerStatus');
     if (!viewer) return;
+    if (await startWebXRHitTest(universalARArgs)) return;
     const openCameraFallback = () => {
       fallbackRequested = true;
       void startCameraOverlay(universalARArgs);
