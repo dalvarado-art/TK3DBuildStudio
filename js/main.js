@@ -3941,7 +3941,6 @@ import { initI18n, translateText } from './i18n.js';
       document.getElementById('btnCloseBomModal')?.addEventListener('click', () => document.getElementById('bomModal').classList.add('hidden'));
       document.getElementById('btnCloseBomFooter')?.addEventListener('click', () => document.getElementById('bomModal').classList.add('hidden'));
 
-      document.getElementById('btnCheckModel')?.addEventListener('click', openModelCheck);
       const closeModelCheck = () => document.getElementById('modelCheckModal')?.classList.add('hidden');
       document.getElementById('btnCloseModelCheck')?.addEventListener('click', closeModelCheck);
       document.getElementById('btnCloseModelCheckFooter')?.addEventListener('click', closeModelCheck);
