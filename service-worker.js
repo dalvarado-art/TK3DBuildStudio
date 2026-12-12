@@ -1,7 +1,8 @@
-const CACHE_NAME = 'knex-studio-shell-v19';
+const CACHE_NAME = 'knex-studio-shell-v20';
 const APP_SHELL = [
   './',
   './index.html',
+  './tutorial.html',
   './manifest.webmanifest',
   './img/IsotipoTK-app.png',
   './img/IsotipoTK-app-192.png',
@@ -11,6 +12,7 @@ const APP_SHELL = [
   './styles/tailwind.css',
   './styles/tailwind.input.css',
   './styles/app.css',
+  './styles/tutorial.css',
   './styles/fonts.css',
   './styles/fonts/tDbv2o-flEEny0FZhsfKu5WU4zr3E_BX0PnT8RD8yKwBNntkaToggR7BYRbKPxDcwg.woff2',
   './styles/fonts/pxiByp8kv8JHgFVrLCz7Z1xlFQ.woff2',
@@ -21,9 +23,9 @@ const APP_SHELL = [
   './js/main.js',
   './js/manual-builder.js',
   './js/knex-snap.js',
-  './js/mobile-pwa.js?v=19',
+  './js/mobile-pwa.js?v=20',
   './js/ar-viewer.js',
-  './js/i18n.js?v=19',
+  './js/i18n.js?v=20',
   './js/state.js',
   './js/catalog-data.js',
   './js/geometry-factories.js',
