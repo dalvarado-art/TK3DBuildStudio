@@ -963,11 +963,10 @@
       </model-viewer>
       <button id="btnExitARFullscreen" class="hidden absolute top-3 right-3 z-10 h-10 w-10 rounded-xl bg-slate-900/80 text-white text-xl shadow-lg" aria-label="Salir de pantalla completa" title="Salir de pantalla completa">⤢</button>
       <p id="arViewerStatus" class="px-4 pt-2 text-xs text-cad-muted" aria-live="polite">En AR, mueve el teléfono despacio sobre una mesa bien iluminada y con textura; cuando aparezca el indicador, toca la mesa para colocar el armado.</p>
-      <footer class="flex flex-wrap justify-end gap-2 p-3 border-t border-cad-border">
+      <footer id="arViewerFooter" class="p-3 border-t border-cad-border">
         <button id="btnToggleARFullscreenFooter" class="rounded-lg bg-cad-bg px-4 py-2 text-sm font-semibold text-cad-text">⛶ Pantalla completa</button>
         <button id="btnDownloadARGlb" class="rounded-lg bg-cad-bg px-4 py-2 text-sm font-semibold text-cad-text">Descargar .glb</button>
-        <button id="btnStartAR" class="rounded-lg bg-cad-bg hover:bg-cad-border px-4 py-2 text-sm font-semibold text-cad-text transition">Abrir cámara y colocar</button>
-        <button id="btnStartCameraOverlay" class="rounded-lg bg-[#13D18D] hover:bg-[#10b87c] px-4 py-2 text-sm font-semibold text-[#2F3644] transition">Cámara en Vivo (Sin ARCore)</button>
+        <button id="btnStartAR" class="rounded-lg bg-[#13D18D] hover:bg-[#10b87c] px-4 py-2 text-sm font-semibold text-[#2F3644] transition">Abrir cámara</button>
         <button id="btnCloseARViewerFooter" class="rounded-lg bg-cad-bg px-4 py-2 text-sm font-semibold text-cad-text">Cerrar</button>
       </footer>
     </section>

@@ -130,7 +130,7 @@ async function startCameraOverlay({ sceneInstances, activeCamera, modelName, sho
     return;
   }
 
-  const button = document.getElementById('btnStartCameraOverlay');
+  const button = document.getElementById('btnStartAR');
   if (button) button.disabled = true;
   const orientationAllowed = await requestDeviceOrientationPermission();
   let stream;
@@ -434,10 +434,6 @@ export function initARViewerControls() {
   });
   document.getElementById('btnCloseARViewer')?.addEventListener('click', closeARViewer);
   document.getElementById('btnCloseARViewerFooter')?.addEventListener('click', closeARViewer);
-  document.getElementById('btnStartCameraOverlay')?.addEventListener('click', () => {
-    fallbackRequested = true;
-    void startCameraOverlay(universalARArgs);
-  });
   document.getElementById('btnCloseCameraOverlay')?.addEventListener('click', stopCameraOverlay);
   document.getElementById('btnResetCameraOverlayMotion')?.addEventListener('click', () => {
     cameraOverlay?.resetOrientation?.();
@@ -478,20 +474,26 @@ export function initARViewerControls() {
     const viewer = document.getElementById('arModelViewer');
     const status = document.getElementById('arViewerStatus');
     if (!viewer) return;
+    const openCameraFallback = () => {
+      fallbackRequested = true;
+      void startCameraOverlay(universalARArgs);
+    };
     if (!viewer.canActivateAR) {
-      const message = 'Este navegador o dispositivo no admite AR. Prueba desde un teléfono compatible y abre el sitio con HTTPS.';
+      const message = 'AR nativo no disponible. Abriendo cámara en vivo…';
       console.warn(message);
       if (status) status.textContent = message;
+      openCameraFallback();
       return;
     }
 
     try {
       // Must be called directly from this tap so mobile browsers retain the
       // user gesture required to launch the camera / native AR viewer.
-      viewer.activateAR();
+      await viewer.activateAR();
     } catch (error) {
       console.error('No se pudo iniciar la cámara AR:', error);
-      if (status) status.textContent = 'No se pudo abrir AR. Revisa los permisos de cámara e inténtalo de nuevo desde un dispositivo compatible.';
+      if (status) status.textContent = 'No se pudo abrir AR nativo. Abriendo cámara en vivo…';
+      openCameraFallback();
     }
   });
   document.getElementById('btnDownloadARGlb')?.addEventListener('click', () => {
