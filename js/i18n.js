@@ -264,6 +264,7 @@ const translations = {
   'Movimiento listo: inclina o gira el teléfono para interactuar con el armado.': 'Motion ready: tilt or rotate the phone to interact with the model.',
   'Movimiento no disponible en este navegador. Usa los gestos táctiles para interactuar.': 'Motion is unavailable in this browser. Use touch gestures to interact.',
   'Busca el marcador ArUco sobre la mesa.': 'Look for the ArUco marker on the table.',
+  'Inclina el teléfono en diagonal y busca el marcador ArUco sobre la mesa.': 'Tilt the phone diagonally and look for the ArUco marker on the table.',
   'Marcador detectado. Modelo fijado sobre el plano de trabajo.': 'Marker detected. Model fixed on the work plane.',
   'Marcador perdido. Conservando la última posición.': 'Marker lost. Keeping the last position.',
   'No se pudo cargar el detector ArUco. Se usará el modo de movimiento.': 'The ArUco detector could not be loaded. Motion mode will be used.',

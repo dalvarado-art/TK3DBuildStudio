@@ -507,6 +507,7 @@ async function startArucoOverlay({ sceneInstances, modelName, showToast } = {}) 
     const overlayScene = new THREE.Scene();
     overlayScene.background = null;
     const workPlaneRoot = new THREE.Group();
+    workPlaneRoot.visible = false;
     const modelRoot = new THREE.Group();
     for (const instance of sceneInstances) {
       if (!instance.mesh?.visible) continue;
@@ -516,6 +517,8 @@ async function startArucoOverlay({ sceneInstances, modelName, showToast } = {}) 
     modelRoot.updateMatrixWorld(true);
     const bounds = new THREE.Box3().setFromObject(modelRoot);
     if (!bounds.isEmpty()) modelRoot.position.sub(bounds.getCenter(new THREE.Vector3()));
+    // The marker is in the XY plane; the CAD assembly uses XZ as its base plane.
+    modelRoot.rotation.x = Math.PI / 2;
     modelRoot.updateMatrixWorld(true);
     workPlaneRoot.add(modelRoot);
     overlayScene.add(workPlaneRoot);
@@ -618,6 +621,7 @@ async function startArucoOverlay({ sceneInstances, modelName, showToast } = {}) 
       const pose = posit.pose(corners);
       if (pose?.bestRotation && pose?.bestTranslation) {
         applyPose(pose);
+        workPlaneRoot.visible = true;
         markerDetected = true;
         if (status) status.textContent = 'Marcador detectado. Modelo fijado sobre el plano de trabajo.';
       }
@@ -650,7 +654,7 @@ async function startArucoOverlay({ sceneInstances, modelName, showToast } = {}) 
     };
     modal.classList.remove('hidden');
     closeARViewer();
-    if (status) status.textContent = 'Busca el marcador ArUco sobre la mesa.';
+    if (status) status.textContent = 'Inclina el teléfono en diagonal y busca el marcador ArUco sobre la mesa.';
     resize();
     window.addEventListener('resize', resize);
     frame(performance.now());
