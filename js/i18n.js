@@ -510,7 +510,15 @@ function translateTextNode(node) {
     original = current;
     originalText.set(node, original);
   }
-  const next = currentLanguage === 'en' ? translateText(original) : original;
+  const leadingWhitespace = original.match(/^\s*/)[0];
+  const trailingWhitespace = original.match(/\s*$/)[0];
+  const trimmedOriginal = original.trim();
+  const translated = currentLanguage === 'en'
+    ? translateText(trimmedOriginal)
+    : trimmedOriginal;
+  const next = trimmedOriginal
+    ? `${leadingWhitespace}${translated}${trailingWhitespace}`
+    : original;
   translatedText.set(node, next);
   if (current !== next) node.data = next;
 }
